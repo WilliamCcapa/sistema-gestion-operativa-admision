@@ -150,6 +150,18 @@ cd frontend && npm run lint # verificación de tipos (tsc)
 4. Sirve todo detrás de HTTPS (Nginx o similar) y cambia la contraseña del admin.
 5. Pendientes recomendados: límite de intentos de login (rate limiting), respaldos de PostgreSQL y logs de auditoría.
 
+### Vercel + Render + Neon
+
+El repositorio incluye `render.yaml` para desplegar la API NestJS en Render. Para probar el proyecto con los planes gratuitos:
+
+1. Crea una base PostgreSQL en Neon y copia su cadena de conexión directa (`DATABASE_URL`). No la guardes en el repositorio.
+2. Importa el repositorio en Vercel y configura `frontend` como **Root Directory**. Vercel detectará Next.js.
+3. En Render, crea un **Blueprint** desde el mismo repositorio y completa las variables que solicita: `DATABASE_URL` (Neon), `FRONTEND_URL` (dominio Vercel), `ADMIN_EMAIL` y `ADMIN_PASSWORD` (contraseña nueva y segura). Render genera `JWT_SECRET`.
+4. Cuando Render termine, copia la URL pública del backend. Agrégala como `API_URL` en las variables de entorno de Vercel y vuelve a desplegar el frontend.
+5. Si el dominio de Vercel cambia, actualiza `FRONTEND_URL` en Render. El comando de inicio aplica migraciones y ejecuta el seed, que crea la cuenta inicial y datos de ejemplo si aún no existen.
+
+No uses las credenciales de desarrollo ni la contraseña de ejemplo del seed en el despliegue. Los servicios gratuitos pueden suspenderse por inactividad y tienen límites de uso; para producción con datos reales, configura respaldos y evalúa planes con disponibilidad garantizada.
+
 ## 8. Personalización
 
 - **Escudo oficial:** reemplaza el SVG de `frontend/components/Escudo.tsx` por tu imagen (`public/escudo-unsa.png`).
