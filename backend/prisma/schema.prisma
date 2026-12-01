@@ -1,0 +1,167 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Rol {
+  ADMIN
+  PLANIFICADOR
+  CONSULTA
+}
+
+enum Interfaz {
+  DASHBOARD
+  PROCESOS
+  INFRAESTRUCTURA
+  SELECCION
+  PERSONAL
+  PERSONAS
+  ASIGNACION
+  REFRIGERIO
+}
+
+model RolPermiso {
+  rol       Rol
+  interfaz  Interfaz
+  ver       Boolean   @default(false)
+  crear     Boolean   @default(false)
+  editar    Boolean   @default(false)
+  borrar    Boolean   @default(false)
+
+  @@id([rol, interfaz])
+}
+
+enum Area {
+  INGENIERIAS
+  SOCIALES
+  BIOMEDICAS
+}
+
+enum TipoPersona {
+  CONTROLADOR
+  TECNICO
+  GUARDERO
+  GARRET
+  ARCOS
+  ORIENTADOR_EXTERNO
+  ORIENTADOR_INTERNO
+  IMAGEN_TV
+}
+
+model Usuario {
+  id           Int        @id @default(autoincrement())
+  nombre       String
+  email        String     @unique
+  passwordHash String
+  rol          Rol        @default(PLANIFICADOR)
+  interfaces   Interfaz[] @default([DASHBOARD, PROCESOS, INFRAESTRUCTURA, SELECCION, PERSONAL, PERSONAS, ASIGNACION, REFRIGERIO])
+  activo       Boolean    @default(true)
+  creadoEn     DateTime   @default(now())
+  ultimoAcceso DateTime?
+}
+
+model Proceso {
+  id                   Int               @id @default(autoincrement())
+  nombre               String
+  postulantes          Int               @default(0)
+  activo               Boolean           @default(false)
+  garret               Int               @default(14)
+  arcos                Int               @default(8)
+  orientadoresExternos Int               @default(12)
+  orientadoresInternos Int               @default(16)
+  imagenTv             Int               @default(3)
+  creadoEn             DateTime          @default(now())
+  pabellones           ProcesoPabellon[]
+  aulas                ProcesoAula[]
+  asignaciones         Asignacion[]
+  personas             Persona[]
+}
+
+model Pabellon {
+  id       Int               @id @default(autoincrement())
+  codigo   String            @unique
+  nombre   String
+  area     Area
+  puerta   String
+  pisos    Piso[]
+  procesos ProcesoPabellon[]
+}
+
+model Piso {
+  id         Int      @id @default(autoincrement())
+  pabellonId Int
+  numero     Int
+  nombre     String
+  pabellon   Pabellon @relation(fields: [pabellonId], references: [id], onDelete: Cascade)
+  aulas      Aula[]
+
+  @@unique([pabellonId, numero])
+}
+
+model Aula {
+  id         Int           @id @default(autoincrement())
+  pisoId     Int
+  codigo     String
+  filas      Int
+  columnas   Int
+  disponible Boolean       @default(true)
+  piso       Piso          @relation(fields: [pisoId], references: [id], onDelete: Cascade)
+  procesos   ProcesoAula[]
+
+  @@unique([pisoId, codigo])
+}
+
+model ProcesoAula {
+  procesoId    Int
+  aulaId       Int
+  seleccionado Boolean @default(false)
+  proceso      Proceso @relation(fields: [procesoId], references: [id], onDelete: Cascade)
+  aula         Aula    @relation(fields: [aulaId], references: [id], onDelete: Cascade)
+
+  @@id([procesoId, aulaId])
+}
+
+// Selección de pabellones y ajuste de técnicos, por proceso
+model ProcesoPabellon {
+  procesoId        Int
+  pabellonId       Int
+  seleccionado     Boolean  @default(false)
+  tecnicosOverride Int?
+  proceso          Proceso  @relation(fields: [procesoId], references: [id], onDelete: Cascade)
+  pabellon         Pabellon @relation(fields: [pabellonId], references: [id], onDelete: Cascade)
+
+  @@id([procesoId, pabellonId])
+}
+
+// Banco de candidatos y resultados sorteados, aislados por proceso
+model Persona {
+  id           Int         @id @default(autoincrement())
+  procesoId    Int
+  nombres      String
+  apellidos    String
+  dni          String
+  correo       String?
+  celular      String?
+  tipo         TipoPersona
+  activo       Boolean     @default(true)
+  seleccionado Boolean     @default(false)
+  ordenSorteo  Int?
+  proceso      Proceso     @relation(fields: [procesoId], references: [id], onDelete: Cascade)
+
+  @@unique([procesoId, dni, tipo])
+}
+
+// Nombres editados a mano para cada grupo técnico / aula
+model Asignacion {
+  id        Int     @id @default(autoincrement())
+  procesoId Int
+  clave     String
+  nombre    String
+  proceso   Proceso @relation(fields: [procesoId], references: [id], onDelete: Cascade)
+
+  @@unique([procesoId, clave])
+}

@@ -1,0 +1,24 @@
+# Base de datos PostgreSQL para desarrollo.
+#   Iniciar:  docker compose up -d
+#   Detener:  docker compose down        (agrega -v para borrar también los datos)
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: unsa_aforo_db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: unsa
+      POSTGRES_PASSWORD: unsa_dev_pass
+      POSTGRES_DB: unsa_aforo
+    ports:
+      - "5432:5432"
+    volumes:
+      - unsa_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U unsa -d unsa_aforo"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  unsa_pgdata:
