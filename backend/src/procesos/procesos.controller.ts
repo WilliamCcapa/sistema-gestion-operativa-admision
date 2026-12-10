@@ -16,14 +16,19 @@ const TODAS_LAS_LECTURAS = [
 class CrearProcesoDto {
   @IsString() @MinLength(3) @MaxLength(120) nombre: string;
   @IsOptional() @IsInt() @Min(0) @Max(200000) postulantes?: number;
+  @IsOptional() @IsString() fechaExamen?: string;
+  @IsOptional() @IsString() @MinLength(2) @MaxLength(30) turno?: string;
 }
 class ActualizarProcesoDto {
   @IsOptional() @IsString() @MinLength(3) @MaxLength(120) nombre?: string;
   @IsOptional() @IsInt() @Min(0) @Max(200000) postulantes?: number;
+  @IsOptional() @IsString() fechaExamen?: string;
+  @IsOptional() @IsString() @MinLength(2) @MaxLength(30) turno?: string;
   @IsOptional() @IsInt() @Min(0) @Max(500) garret?: number;
   @IsOptional() @IsInt() @Min(0) @Max(500) arcos?: number;
   @IsOptional() @IsInt() @Min(0) @Max(500) orientadoresExternos?: number;
   @IsOptional() @IsInt() @Min(0) @Max(500) orientadoresInternos?: number;
+  @IsOptional() @IsInt() @Min(0) @Max(500) detectorFacial?: number;
   @IsOptional() @IsInt() @Min(0) @Max(10) imagenTv?: number;
 }
 class SeleccionDto {

@@ -23,6 +23,7 @@ const GRUPOS_ADMIN = [
     items: [
       ['garret', 'Encargados de Garret', 'Detectores manuales en puertas'],
       ['arcos', 'Encargados de arcos', 'Control de arcos detectores'],
+      ['detectorFacial', 'Encargado del detector facial', 'Personal administrativo a cargo del reconocimiento facial'],
     ],
   },
   {

@@ -1,5 +1,4 @@
 'use client';
-// npm i xlsx
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as XLSX from 'xlsx';
 import { AlertTriangle, CheckCircle2, Download, FileSpreadsheet, Mail, Pencil, Phone, Search, Shuffle, Trash2, Trophy, UserPlus, Users, X } from 'lucide-react';
@@ -7,6 +6,7 @@ import { api, ApiError } from '@/lib/api';
 import { useToast } from '@/context/ToastContext';
 import { useAforo } from '@/context/AforoContext';
 import type { PersonaT, TipoPersonal } from '@/lib/types';
+import TableroSorteo, { type PersonaSorteo, type ModoSorteo } from './TableroSorteo';
 
 const TIPOS = [
   { value: 'CONTROLADOR', label: 'Controladores', singular: 'Controlador', color: 'rose' },
@@ -16,6 +16,7 @@ const TIPOS = [
   { value: 'ARCOS', label: 'Arcos', singular: 'Encargado de Arcos', color: 'violet' },
   { value: 'ORIENTADOR_EXTERNO', label: 'Orient. externos', singular: 'Orientador externo', color: 'amber' },
   { value: 'ORIENTADOR_INTERNO', label: 'Orient. internos', singular: 'Orientador interno', color: 'cyan' },
+  { value: 'DETECTOR_FACIAL', label: 'Detector facial', singular: 'Encargado del detector facial', color: 'pink' },
   { value: 'IMAGEN_TV', label: 'Imagen y UNSA TV', singular: 'Personal de imagen', color: 'orange' },
 ] as const;
 type Tipo = TipoPersonal;
@@ -23,6 +24,7 @@ type Tipo = TipoPersonal;
 type Persona = PersonaT;
 type Datos = { nombres: string; apellidos: string; dni: string; correo: string; celular: string };
 type Fila = Datos & { tipo: Tipo; origen: number; error?: string };
+type Bombo = { id: number; tipo: Tipo; modo: ModoSorteo; participantes: PersonaSorteo[]; ganadores: PersonaSorteo[] };
 
 const VACIO: Datos = { nombres: '', apellidos: '', dni: '', correo: '', celular: '' };
 const COLORES: Record<string, string> = {
@@ -33,6 +35,7 @@ const COLORES: Record<string, string> = {
   violet: 'bg-violet-50 text-violet-800 border-violet-200',
   amber: 'bg-amber-50 text-amber-800 border-amber-200',
   cyan: 'bg-cyan-50 text-cyan-800 border-cyan-200',
+  pink: 'bg-pink-50 text-pink-800 border-pink-200',
   orange: 'bg-orange-50 text-orange-800 border-orange-200',
 };
 
@@ -49,6 +52,7 @@ function normalizarTipo(raw: unknown): Tipo | null {
   if (t.startsWith('arco')) return 'ARCOS';
   if (t.includes('orient') && t.includes('ext')) return 'ORIENTADOR_EXTERNO';
   if (t.includes('orient') && t.includes('int')) return 'ORIENTADOR_INTERNO';
+  if (t.includes('detector') && t.includes('facial')) return 'DETECTOR_FACIAL';
   if (t.includes('imagen') || t.includes('tv')) return 'IMAGEN_TV';
   return null;
 }
@@ -84,8 +88,11 @@ export default function PersonasManager({ procesoId, puedeCrear = true, puedeEdi
   const [msg, setMsg] = useState<{ ok: boolean; texto: string } | null>(null);
   const [cargando, setCargando] = useState(false);
   const [sortendo, setSortendo] = useState(false);
-  const [nombreSorteo, setNombreSorteo] = useState('');
+  const [modoSorteo, setModoSorteo] = useState<ModoSorteo>('uno');
+  const [bombo, setBombo] = useState<Bombo | null>(null);
   const [ganadores, setGanadores] = useState<Persona[]>([]);
+  const finBombo = useRef<(() => void) | null>(null);
+  const corridaId = useRef(0);
   const inputRef = useRef<HTMLInputElement>(null);
   const etiqueta = TIPOS.find((t) => t.value === tipoActivo)!;
 
@@ -111,6 +118,22 @@ export default function PersonasManager({ procesoId, puedeCrear = true, puedeEdi
       p.tipo === tipoActivo &&
       (!q || sinTildes(`${p.apellidos} ${p.nombres} ${p.dni} ${p.correo ?? ''} ${p.celular ?? ''}`).toLowerCase().includes(q)));
   }, [personas, tipoActivo, busqueda]);
+
+  const resultadoTipo = useMemo(() => {
+    const recientes = ganadores.filter((persona) => persona.tipo === tipoActivo);
+    if (recientes.length) return recientes;
+    return personas
+      .filter((persona) => persona.tipo === tipoActivo && persona.seleccionado)
+      .sort((a, b) => (a.ordenSorteo ?? Number.MAX_SAFE_INTEGER) - (b.ordenSorteo ?? Number.MAX_SAFE_INTEGER));
+  }, [ganadores, personas, tipoActivo]);
+
+  const seleccionadosParaExcel = useMemo(() => [
+    ...personas.filter((persona) => persona.seleccionado && persona.tipo !== tipoActivo),
+    ...resultadoTipo,
+  ].sort((a, b) => {
+    const ordenTipo = TIPOS.findIndex((tipo) => tipo.value === a.tipo) - TIPOS.findIndex((tipo) => tipo.value === b.tipo);
+    return ordenTipo || (a.ordenSorteo ?? Number.MAX_SAFE_INTEGER) - (b.ordenSorteo ?? Number.MAX_SAFE_INTEGER);
+  }), [personas, resultadoTipo, tipoActivo]);
 
   /* ---------- Alta / edición manual ---------- */
   const set = (k: keyof Datos) => (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -175,6 +198,26 @@ export default function PersonasManager({ procesoId, puedeCrear = true, puedeEdi
     XLSX.writeFile(wb, 'plantilla_personal.xlsx');
   }
 
+  function descargarSorteados() {
+    const ws = XLSX.utils.aoa_to_sheet([
+      ['N.º', 'Tipo', 'Apellidos', 'Nombres', 'DNI', 'Celular', 'Correo', 'Orden de sorteo'],
+      ...seleccionadosParaExcel.map((persona, index) => [
+        index + 1,
+        TIPOS.find((tipo) => tipo.value === persona.tipo)?.label ?? persona.tipo,
+        persona.apellidos,
+        persona.nombres,
+        persona.dni,
+        persona.celular ?? '',
+        persona.correo ?? '',
+        persona.ordenSorteo ?? '',
+      ]),
+    ]);
+    ws['!cols'] = [{ wch: 7 }, { wch: 22 }, { wch: 26 }, { wch: 22 }, { wch: 12 }, { wch: 14 }, { wch: 32 }, { wch: 16 }];
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'Sorteados');
+    XLSX.writeFile(wb, `sorteados_proceso_${procesoId}.xlsx`);
+  }
+
   async function leerExcel(file: File) {
     setMsg(null);
     const wb = XLSX.read(await file.arrayBuffer(), { type: 'array' });
@@ -210,6 +253,8 @@ export default function PersonasManager({ procesoId, puedeCrear = true, puedeEdi
   }
 
   const validas = filas.filter((f) => !f.error);
+
+  /* ---------- Sorteo con bombo ---------- */
   async function sortear() {
     const cantidad = necesarios ?? 0;
     const candidatos = personas.filter((p) => p.tipo === tipoActivo);
@@ -220,27 +265,42 @@ export default function PersonasManager({ procesoId, puedeCrear = true, puedeEdi
 
     setMsg(null);
     setGanadores([]);
-    setSortendo(true);
+    setBombo(null);
+
     const bolsa = [...candidatos];
     for (let i = bolsa.length - 1; i > 0; i--) {
       const j = Math.floor(Math.random() * (i + 1));
       [bolsa[i], bolsa[j]] = [bolsa[j], bolsa[i]];
     }
-    for (let i = 0; bolsa.length > 0 && i < 16; i++) {
-      const persona = bolsa[i % bolsa.length];
-      setNombreSorteo(`${persona.apellidos}, ${persona.nombres}`);
-      await new Promise((resolve) => window.setTimeout(resolve, 110));
-    }
     const elegidos = bolsa.slice(0, cantidad);
-    setNombreSorteo(elegidos.length ? `${elegidos[0].apellidos}, ${elegidos[0].nombres}` : 'Sin personal requerido');
-    const exito = await sortearPersonal(tipoActivo, elegidos.map((persona) => persona.id));
-    setSortendo(false);
-    if (exito) {
-      setGanadores(elegidos);
-      toast('Sorteo guardado', `${elegidos.length} personas seleccionadas para ${etiqueta.label.toLowerCase()}.`);
-      await cargar();
+    setSortendo(true);
+
+    // Sin personal requerido: se guarda sin animación.
+    if (!elegidos.length) {
+      const ok = await sortearPersonal(tipoActivo, []);
+      setSortendo(false);
+      if (ok) { toast('Sorteo guardado', 'Sin personal requerido para este tipo.'); await cargar(); }
+      return;
     }
+
+    // El resultado ya está decidido; el bombo solo lo muestra mientras se guarda.
+    const animacion = new Promise<void>((resolve) => { finBombo.current = resolve; });
+    setBombo({
+      id: ++corridaId.current,
+      tipo: tipoActivo,
+      modo: modoSorteo,
+      participantes: candidatos.map((p) => ({ id: p.id, nombre: `${p.apellidos}, ${p.nombres}` })),
+      ganadores: elegidos.map((p) => ({ id: p.id, nombre: `${p.apellidos}, ${p.nombres}` })),
+    });
+    const exito = await sortearPersonal(tipoActivo, elegidos.map((p) => p.id));
+    if (!exito) { finBombo.current = null; setBombo(null); setSortendo(false); return; }
+    await animacion;
+    setGanadores(elegidos);
+    setSortendo(false);
+    toast('Sorteo guardado', `${elegidos.length} personas seleccionadas para ${etiqueta.label.toLowerCase()}.`);
+    await cargar();
   }
+
   async function confirmarCarga() {
     setCargando(true);
     try {
@@ -277,20 +337,26 @@ export default function PersonasManager({ procesoId, puedeCrear = true, puedeEdi
       </div>
 
       {/* Pestañas: registrados / necesarios */}
-      <div className="px-5 pt-4 flex flex-wrap gap-2">
-        {TIPOS.map((t) => {
-          const req = requeridos?.[t.value];
-          const reg = conteo(t.value);
-          return (
-            <button key={t.value} onClick={() => setTipoActivo(t.value)}
-              className={`px-3 py-1.5 rounded-full text-xs font-bold border transition-colors ${tipoActivo === t.value ? COLORES[t.color] + ' ring-2 ring-offset-1 ring-slate-200' : 'bg-white text-slate-500 border-slate-200 hover:bg-slate-50'}`}>
-              {t.label}{' '}
-              <span className={`ml-1 ${req === undefined ? 'opacity-70' : reg >= req ? 'text-emerald-700' : 'text-amber-700'}`}>
-                {req === undefined ? reg : `${reg} cand. · ${sorteados(t.value)}/${req}`}
-              </span>
-            </button>
-          );
-        })}
+      <div className="px-5 pt-4 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap gap-2">
+          {TIPOS.map((t) => {
+            const req = requeridos?.[t.value];
+            const reg = conteo(t.value);
+            return (
+              <button key={t.value} onClick={() => setTipoActivo(t.value)} disabled={sortendo}
+                className={`px-3 py-1.5 rounded-full text-xs font-bold border transition-colors disabled:cursor-not-allowed ${tipoActivo === t.value ? COLORES[t.color] + ' ring-2 ring-offset-1 ring-slate-200' : 'bg-white text-slate-500 border-slate-200 hover:bg-slate-50'}`}>
+                {t.label}{' '}
+                <span className={`ml-1 ${req === undefined ? 'opacity-70' : reg >= req ? 'text-emerald-700' : 'text-amber-700'}`}>
+                  {req === undefined ? reg : `${reg} cand. · ${sorteados(t.value)}/${req}`}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+        <button type="button" onClick={descargarSorteados} disabled={!seleccionadosParaExcel.length || sortendo}
+          className="px-3 py-2 rounded-lg border border-emerald-200 bg-emerald-50 text-emerald-800 text-xs font-bold inline-flex items-center gap-2 hover:bg-emerald-100 disabled:opacity-45 disabled:cursor-not-allowed">
+          <Download className="w-4 h-4" /> Descargar sorteados ({seleccionadosParaExcel.length})
+        </button>
       </div>
       {necesarios !== undefined && (
         <p className={`mx-5 mt-3 px-3 py-2 rounded-lg text-xs ${faltan > 0 ? 'bg-amber-50 text-amber-800' : 'bg-emerald-50 text-emerald-800'}`}>
@@ -302,35 +368,77 @@ export default function PersonasManager({ procesoId, puedeCrear = true, puedeEdi
 
       {necesarios !== undefined && (
         <div className="mx-5 mt-4 rounded-xl border border-unsa-guinda/20 bg-rose-50/50 p-4">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
             <div>
               <h4 className="text-xs font-bold text-slate-900 flex items-center gap-2"><Shuffle className="w-4 h-4 text-unsa-guinda" /> Sorteo visible de {etiqueta.label.toLowerCase()}</h4>
-              <p className="text-[11px] text-slate-600 mt-1">Se elegirán {necesarios} de {conteo(tipoActivo)} candidatos registrados para este proceso.</p>
+              <p className="text-[11px] text-slate-600 mt-1">Se elegirán {necesarios} de {conteo(tipoActivo)} candidatos. Todos participan en la selección aleatoria.</p>
             </div>
-            <button type="button" onClick={sortear} disabled={!puedeEditar || sortendo || cargando || conteo(tipoActivo) < necesarios}
-              className="px-4 py-2.5 bg-unsa-guinda text-white rounded-lg text-xs font-bold inline-flex items-center justify-center gap-2 disabled:opacity-45">
-              <Shuffle className="w-3.5 h-3.5" />{sortendo ? 'Sorteando…' : `Sortear ${necesarios}`}
-            </button>
+            <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+              <div role="group" aria-label="Forma de revelar a los ganadores" className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5 text-[11px] font-bold">
+                {([['uno', 'Uno por uno'], ['todos', 'Todos a la vez']] as const).map(([m, texto]) => (
+                  <button key={m} type="button" disabled={sortendo} aria-pressed={modoSorteo === m} onClick={() => setModoSorteo(m)}
+                    className={`rounded-md px-3 py-1.5 disabled:cursor-not-allowed ${modoSorteo === m ? 'bg-unsa-guinda text-white' : 'text-slate-500 hover:bg-slate-50'}`}>
+                    {texto}
+                  </button>
+                ))}
+              </div>
+              <button type="button" onClick={sortear} disabled={!puedeEditar || sortendo || cargando || conteo(tipoActivo) < necesarios}
+                className="px-4 py-2.5 bg-unsa-guinda text-white rounded-lg text-xs font-bold inline-flex items-center justify-center gap-2 disabled:opacity-45">
+                <Shuffle className={`w-3.5 h-3.5 ${sortendo ? 'animate-spin' : ''}`} />{sortendo ? 'Sorteando…' : `Sortear ${necesarios}`}
+              </button>
+            </div>
           </div>
-          {(sortendo || nombreSorteo) && (
-            <div aria-live="polite" className={`mt-3 rounded-lg border p-3 text-center ${sortendo ? 'bg-white border-unsa-guinda/30' : 'bg-amber-50 border-amber-200'}`}>
-              <p className="text-[10px] uppercase tracking-widest font-bold text-slate-500">{sortendo ? 'En el bombo' : 'Resultado del sorteo'}</p>
-              <p className="mt-1 text-sm font-extrabold text-unsa-guinda">{nombreSorteo}</p>
+          {!sortendo && resultadoTipo.length > 0 && (
+            <div className="mt-4 rounded-xl border border-emerald-200 bg-white p-3">
+              <div className="mb-3 flex items-center justify-between gap-2">
+                <h5 className="flex items-center gap-2 text-xs font-extrabold uppercase tracking-wide text-emerald-900">
+                  <Trophy className="w-4 h-4 text-amber-500" /> Personal seleccionado
+                </h5>
+                <span className="rounded-full bg-emerald-100 px-2.5 py-1 text-[10px] font-extrabold text-emerald-800">{resultadoTipo.length} ganadores</span>
+              </div>
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                {resultadoTipo.map((persona, index) => (
+                  <div key={persona.id} className="flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50/60 px-3 py-2.5">
+                    <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-amber-100 text-xs font-extrabold text-amber-800">{index + 1}</span>
+                    <Trophy className="w-4 h-4 shrink-0 text-amber-500" />
+                    <span className="text-xs font-bold text-slate-800">{persona.apellidos}, {persona.nombres}</span>
+                  </div>
+                ))}
+              </div>
             </div>
           )}
-          {(ganadores.filter((persona) => persona.tipo === tipoActivo).length > 0 || sorteados(tipoActivo) > 0) && (
-            <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
-              {(ganadores.filter((persona) => persona.tipo === tipoActivo).length
-                ? ganadores.filter((persona) => persona.tipo === tipoActivo)
-                : personas.filter((persona) => persona.tipo === tipoActivo && persona.seleccionado)
-              ).map((persona, index) => (
-                <div key={persona.id} className="flex items-center gap-2 rounded-lg bg-white border border-emerald-200 px-3 py-2">
-                  <Trophy className="w-4 h-4 text-amber-500 shrink-0" />
-                  <span className="text-[11px] font-semibold text-slate-800">{index + 1}. {persona.apellidos}, {persona.nombres}</span>
-                </div>
-              ))}
+        </div>
+      )}
+
+      {/* Ventana del sorteo: ocupa la pantalla para que todos lo vean */}
+      {bombo && bombo.tipo === tipoActivo && (
+        <div role="dialog" aria-modal="true" aria-label={`Sorteo de ${etiqueta.label.toLowerCase()}`}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/75 p-3 backdrop-blur-sm sm:p-6">
+          <div className="max-h-full w-full max-w-5xl overflow-y-auto rounded-3xl bg-white p-3 shadow-2xl sm:p-5">
+            <div className="mb-3 flex items-center justify-between gap-3 px-1">
+              <h4 className="flex items-center gap-2 text-sm font-extrabold text-slate-900">
+                <Shuffle className="h-4 w-4 text-unsa-guinda" /> Sorteo de {etiqueta.label.toLowerCase()}
+                <span className="text-xs font-semibold text-slate-500">· {bombo.ganadores.length} de {bombo.participantes.length}</span>
+              </h4>
+              {!sortendo && (
+                <button type="button" onClick={() => setBombo(null)} aria-label="Cerrar sorteo"
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100"><X className="h-4 w-4" /></button>
+              )}
             </div>
-          )}
+            <TableroSorteo
+              key={bombo.id}
+              modo={bombo.modo}
+              participantes={bombo.participantes}
+              ganadores={bombo.ganadores}
+              onTerminar={() => finBombo.current?.()}
+            />
+            {!sortendo && (
+              <button type="button" onClick={() => setBombo(null)}
+                className="mt-3 w-full rounded-xl bg-unsa-guinda px-4 py-3 text-sm font-bold text-white hover:opacity-90">
+                Cerrar y ver resultados
+              </button>
+            )}
+          </div>
         </div>
       )}
 
@@ -367,7 +475,7 @@ export default function PersonasManager({ procesoId, puedeCrear = true, puedeEdi
           <ol className="text-[11px] text-slate-600 list-decimal pl-4 space-y-0.5">
             <li>Descarga la plantilla.</li>
             <li>Columnas: <b>Nombres, Apellidos, DNI</b> (obligatorias), Correo, Celular y Tipo.</li>
-            <li>Tipo: Controlador, Técnico, Guardero, Garret, Arcos, Orientador externo, Orientador interno o Imagen.</li>
+            <li>Tipo: Controlador, Técnico, Guardero, Garret, Arcos, Orientador externo, Orientador interno, Detector facial o Imagen.</li>
             <li>Si “Tipo” va vacío se usa la pestaña activa ({etiqueta.label.toLowerCase()}).</li>
             <li>Si el DNI ya existe en ese tipo, se actualizan sus datos.</li>
           </ol>

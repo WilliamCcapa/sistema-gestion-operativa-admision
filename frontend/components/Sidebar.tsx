@@ -65,6 +65,8 @@ export function Sidebar({
   const [modal, setModal] = useState(false);
   const [nombre, setNombre] = useState('');
   const [post, setPost] = useState(0);
+  const [fechaExamen, setFechaExamen] = useState('');
+  const [turno, setTurno] = useState('MAÑANA');
 
   return (
     <>
@@ -323,11 +325,13 @@ export function Sidebar({
             className="p-6 space-y-4 text-xs"
             onSubmit={async (e) => {
               e.preventDefault();
-              const creado = await crearProceso(nombre.trim(), post);
+              const creado = await crearProceso(nombre.trim(), post, fechaExamen || undefined, turno);
               if (creado) {
                 setModal(false);
                 setNombre('');
                 setPost(0);
+                setFechaExamen('');
+                setTurno('MAÑANA');
               }
             }}
           >
@@ -366,6 +370,22 @@ export function Sidebar({
                 onChange={(e) => setPost(Number(e.target.value) || 0)}
                 className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl font-bold"
               />
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block font-bold text-slate-700 mb-1" htmlFor="np-fecha">Fecha del examen</label>
+                <input id="np-fecha" type="date" value={fechaExamen} onChange={(e) => setFechaExamen(e.target.value)}
+                  className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl" />
+              </div>
+              <div>
+                <label className="block font-bold text-slate-700 mb-1" htmlFor="np-turno">Turno</label>
+                <select id="np-turno" value={turno} onChange={(e) => setTurno(e.target.value)}
+                  className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl">
+                  <option value="MAÑANA">Mañana</option>
+                  <option value="TARDE">Tarde</option>
+                </select>
+              </div>
             </div>
 
             <div className="pt-3 flex justify-end space-x-2 border-t border-slate-100">

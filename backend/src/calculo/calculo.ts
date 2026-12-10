@@ -19,7 +19,7 @@ export interface PabellonD {
   tecnicosOverride: number | null;
   pisos: PisoD[];
 }
-export interface ParamsAdmin { garret: number; arcos: number; orientadoresExternos: number; orientadoresInternos: number; imagenTv: number }
+export interface ParamsAdmin { garret: number; arcos: number; orientadoresExternos: number; orientadoresInternos: number; detectorFacial: number; imagenTv: number }
 
 export const AULAS_POR_TECNICO = 5;
 
@@ -124,7 +124,7 @@ export function totales(pabs: PabellonD[], postulantes: number, admin: ParamsAdm
       tec += f.tecnicos;
     }
   }
-  const administrativos = admin.garret + admin.arcos + admin.orientadoresExternos + admin.orientadoresInternos;
+  const administrativos = admin.garret + admin.arcos + admin.orientadoresExternos + admin.orientadoresInternos + admin.detectorFacial;
   return {
     aforoDisponibleIng: aforoIng,
     aforoDisponibleSoc: aforoSoc,

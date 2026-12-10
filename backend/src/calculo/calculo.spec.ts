@@ -8,7 +8,7 @@ const pab = (id: number, codigo: string, area: PabellonD['area'], nAulas: number
   pisos: [{ numero: 1, nombre: 'Piso 1', aulas: aulas(nAulas, 6, 5, id * 100) }],
 });
 
-const admin = { garret: 14, arcos: 8, orientadoresExternos: 12, orientadoresInternos: 16, imagenTv: 3 };
+const admin = { garret: 14, arcos: 8, orientadoresExternos: 12, orientadoresInternos: 16, detectorFacial: 1, imagenTv: 3 };
 
 describe('cálculo de aforo y personal', () => {
   it('aforo = filas × columnas solo de aulas disponibles', () => {
@@ -38,7 +38,7 @@ describe('cálculo de aforo y personal', () => {
     expect(t.aforoTotalDisponible).toBe(540 + 450);
     expect(t.totalControladores).toBe(18);
     expect(t.totalTecnicos).toBe(4);
-    expect(t.granTotalPersonal).toBe(18 + 4 + 4 + 50 + 3);
+    expect(t.granTotalPersonal).toBe(18 + 4 + 4 + 51 + 3);
     expect(totales(pabs, 100, admin).sobrantes).toBe(20);
   });
 

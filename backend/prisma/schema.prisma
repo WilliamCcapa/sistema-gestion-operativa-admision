@@ -49,6 +49,7 @@ enum TipoPersona {
   ARCOS
   ORIENTADOR_EXTERNO
   ORIENTADOR_INTERNO
+  DETECTOR_FACIAL
   IMAGEN_TV
 }
 
@@ -68,11 +69,14 @@ model Proceso {
   id                   Int               @id @default(autoincrement())
   nombre               String
   postulantes          Int               @default(0)
+  fechaExamen          DateTime?
+  turno                String            @default("MAÑANA")
   activo               Boolean           @default(false)
   garret               Int               @default(14)
   arcos                Int               @default(8)
   orientadoresExternos Int               @default(12)
   orientadoresInternos Int               @default(16)
+  detectorFacial       Int               @default(1)
   imagenTv             Int               @default(3)
   creadoEn             DateTime          @default(now())
   pabellones           ProcesoPabellon[]

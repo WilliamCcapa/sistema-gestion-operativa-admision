@@ -41,7 +41,7 @@ export default function Dashboard() {
         <Kpi titulo="Postulantes vs Seleccionado" Icon={Users} tono="bg-amber-50 text-amber-700" valor={`${fmt(d.postulantes)} / ${fmt(d.aforoSeleccionado)}`} valorClase="text-unsa-guinda"
           nota={d.faltantes > 0 ? `Faltan ubicar ${fmt(d.faltantes)} postulantes` : `100% cubiertos (+${fmt(d.sobrantes)} holgura)`} notaClase={d.faltantes > 0 ? 'text-rose-600 font-bold' : 'text-emerald-600 font-semibold'} />
         <Kpi titulo="Controladores y Técnicos" Icon={UserCheck} tono="bg-blue-50 text-blue-700" valor={`${r.totalControladores} / ${r.totalTecnicos}`} nota="1 ctrl/aula • ~1 técnico cada 5 aulas" />
-        <Kpi titulo="Total Personal + Refrigerios" Icon={Coffee} tono="bg-emerald-50 text-emerald-700" valor={`${d.granTotalPersonal} pers.`} valorClase="text-emerald-700" nota={`${r.totalGuarderos} guarderos • ${d.totalAdministrativos} admin • ${proceso?.imagenTv ?? 0} TV`} />
+        <Kpi titulo="Total Personal + Refrigerios" Icon={Coffee} tono="bg-emerald-50 text-emerald-700" valor={`${d.granTotalPersonal} pers.`} valorClase="text-emerald-700" nota={`${r.totalGuarderos} guarderos • ${d.totalAdministrativos} admin • ${proceso?.detectorFacial ?? 0} facial • ${proceso?.imagenTv ?? 0} TV`} />
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-3 gap-5">

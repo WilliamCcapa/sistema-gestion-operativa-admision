@@ -29,11 +29,14 @@ export interface Proceso {
   id: number;
   nombre: string;
   postulantes: number;
+  fechaExamen: string | null;
+  turno: string;
   activo: boolean;
   garret: number;
   arcos: number;
   orientadoresExternos: number;
   orientadoresInternos: number;
+  detectorFacial: number;
   imagenTv: number;
 }
 
@@ -105,6 +108,7 @@ export type TipoPersonal =
   | 'ARCOS'
   | 'ORIENTADOR_EXTERNO'
   | 'ORIENTADOR_INTERNO'
+  | 'DETECTOR_FACIAL'
   | 'IMAGEN_TV';
 export interface PersonaT {
   id: number;

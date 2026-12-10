@@ -43,6 +43,7 @@ export default function Personas() {
             ARCOS: p.arcos,
             ORIENTADOR_EXTERNO: p.orientadoresExternos,
             ORIENTADOR_INTERNO: p.orientadoresInternos,
+            DETECTOR_FACIAL: p.detectorFacial,
             IMAGEN_TV: p.imagenTv,
           }}
         />

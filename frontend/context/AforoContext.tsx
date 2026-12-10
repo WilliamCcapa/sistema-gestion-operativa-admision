@@ -5,7 +5,7 @@ import type { AccionPermiso, Asignaciones, GrupoTecnico, PabellonT, PersonaT, Pr
 import type { Interfaz } from '@/lib/interfaces';
 import { useToast } from './ToastContext';
 
-type CamposProceso = Partial<Pick<Proceso, 'nombre' | 'postulantes' | 'garret' | 'arcos' | 'orientadoresExternos' | 'orientadoresInternos' | 'imagenTv'>>;
+type CamposProceso = Partial<Pick<Proceso, 'nombre' | 'postulantes' | 'fechaExamen' | 'turno' | 'garret' | 'arcos' | 'orientadoresExternos' | 'orientadoresInternos' | 'detectorFacial' | 'imagenTv'>>;
 
 export interface Derivado {
   postulantes: number;
@@ -31,8 +31,8 @@ interface AforoCtx {
   d: Derivado;
   editarProceso: (c: CamposProceso) => void;
   cambiarProceso: (id: number) => Promise<void>;
-  crearProceso: (nombre: string, postulantes: number) => Promise<boolean>;
-  actualizarProceso: (id: number, datos: { nombre: string; postulantes: number }) => Promise<boolean>;
+  crearProceso: (nombre: string, postulantes: number, fechaExamen?: string, turno?: string) => Promise<boolean>;
+  actualizarProceso: (id: number, datos: { nombre: string; postulantes: number; fechaExamen?: string | null; turno?: string }) => Promise<boolean>;
   eliminarProceso: (id: number) => Promise<boolean>;
   sortearPersonal: (tipo: TipoPersonal, personaIds: number[]) => Promise<boolean>;
   refrescarAsignaciones: () => Promise<void>;
@@ -177,9 +177,9 @@ export function AforoProvider({ children }: { children: React.ReactNode }) {
     });
   }, [run, cargarDatos, user, puedeUsuario]);
 
-  const crearProceso = useCallback(async (nombre: string, postulantes: number) => {
+  const crearProceso = useCallback(async (nombre: string, postulantes: number, fechaExamen?: string, turno = 'MAÑANA') => {
     const creado = await run(async () => {
-      const nuevo = await api<Proceso>('/procesos', { method: 'POST', body: JSON.stringify({ nombre, postulantes }) });
+      const nuevo = await api<Proceso>('/procesos', { method: 'POST', body: JSON.stringify({ nombre, postulantes, fechaExamen: fechaExamen || null, turno }) });
       if (user && puedeUsuario(user, 'PROCESOS', 'editar')) {
         await api(`/procesos/${nuevo.id}/activar`, { method: 'POST' });
       }
@@ -194,7 +194,7 @@ export function AforoProvider({ children }: { children: React.ReactNode }) {
   }, [run, cargarDatos, user, puedeUsuario]);
 
   const post = (path: string, body?: unknown, method = 'POST') => api(path, { method, body: body === undefined ? undefined : JSON.stringify(body) });
-  const actualizarProceso = useCallback(async (id: number, datos: { nombre: string; postulantes: number }) => {
+  const actualizarProceso = useCallback(async (id: number, datos: { nombre: string; postulantes: number; fechaExamen?: string | null; turno?: string }) => {
     const actualizado = await run(() => api<Proceso>(`/procesos/${id}`, {
       method: 'PATCH',
       body: JSON.stringify(datos),
@@ -219,17 +219,6 @@ export function AforoProvider({ children }: { children: React.ReactNode }) {
     return true;
   }, [cargarDatos, run, toast, user]);
 
-  const sortearPersonal = useCallback(async (tipo: TipoPersonal, personaIds: number[]) => {
-    if (!procesoId) return false;
-    const resultado = await run(() => api<PersonaT[]>(`/procesos/${procesoId}/personal/sorteo`, {
-      method: 'PUT',
-      body: JSON.stringify({ tipo, personaIds }),
-    }));
-    if (!resultado) return false;
-    await run(refrescar);
-    return true;
-  }, [procesoId, refrescar, run]);
-
   const refrescarAsignaciones = useCallback(async () => {
     if (!procesoId || !user || !([
       'ASIGNACION', 'REFRIGERIO',
@@ -238,10 +227,21 @@ export function AforoProvider({ children }: { children: React.ReactNode }) {
     setAsig(asignaciones);
   }, [procesoId, user, puedeUsuario]);
 
+  const sortearPersonal = useCallback(async (tipo: TipoPersonal, personaIds: number[]) => {
+    if (!procesoId) return false;
+    const resultado = await run(() => api<PersonaT[]>(`/procesos/${procesoId}/personal/sorteo`, {
+      method: 'PUT',
+      body: JSON.stringify({ tipo, personaIds }),
+    }));
+    if (!resultado) return false;
+    await run(refrescarAsignaciones);
+    return true;
+  }, [procesoId, refrescarAsignaciones, run]);
+
   const value: AforoCtx = useMemo(() => {
     const aforoSeleccionado = resumen?.aforoSeleccionado ?? 0;
     const postulantes = proceso?.postulantes ?? 0;
-    const totalAdministrativos = (proceso?.garret ?? 0) + (proceso?.arcos ?? 0) + (proceso?.orientadoresExternos ?? 0) + (proceso?.orientadoresInternos ?? 0);
+    const totalAdministrativos = (proceso?.garret ?? 0) + (proceso?.arcos ?? 0) + (proceso?.orientadoresExternos ?? 0) + (proceso?.orientadoresInternos ?? 0) + (proceso?.detectorFacial ?? 0);
     const d: Derivado = {
       postulantes,
       aforoSeleccionado,

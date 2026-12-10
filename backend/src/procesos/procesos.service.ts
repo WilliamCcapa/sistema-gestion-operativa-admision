@@ -8,10 +8,13 @@ import {
 export interface DatosProceso {
   nombre?: string;
   postulantes?: number;
+  fechaExamen?: string | null;
+  turno?: string;
   garret?: number;
   arcos?: number;
   orientadoresExternos?: number;
   orientadoresInternos?: number;
+  detectorFacial?: number;
   imagenTv?: number;
 }
 
@@ -43,7 +46,19 @@ export class ProcesosService {
     });
     if (duplicado) throw new ConflictException('Ya existe un proceso con ese nombre');
     const hayActivo = (await this.prisma.proceso.count({ where: { activo: true } })) > 0;
-    return this.prisma.proceso.create({ data: { ...datos, nombre, activo: !hayActivo } });
+    const fechaExamen = datos.fechaExamen ? new Date(`${datos.fechaExamen}T12:00:00`) : null;
+    if (datos.fechaExamen && Number.isNaN(fechaExamen?.getTime())) {
+      throw new BadRequestException('La fecha del examen no es válida');
+    }
+    return this.prisma.proceso.create({
+      data: {
+        nombre,
+        postulantes: datos.postulantes,
+        fechaExamen,
+        turno: datos.turno?.trim().toUpperCase() || 'MAÑANA',
+        activo: !hayActivo,
+      },
+    });
   }
 
   async actualizar(id: number, datos: DatosProceso) {
@@ -58,7 +73,28 @@ export class ProcesosService {
       });
       if (duplicado) throw new ConflictException('Ya existe un proceso con ese nombre');
     }
-    await this.prisma.proceso.update({ where: { id }, data: { ...datos, ...(nombre ? { nombre } : {}) } });
+    let fechaExamen: Date | null | undefined;
+    if (datos.fechaExamen !== undefined) {
+      fechaExamen = datos.fechaExamen ? new Date(`${datos.fechaExamen}T12:00:00`) : null;
+      if (datos.fechaExamen && Number.isNaN(fechaExamen?.getTime())) {
+        throw new BadRequestException('La fecha del examen no es válida');
+      }
+    }
+    await this.prisma.proceso.update({
+      where: { id },
+      data: {
+        ...(datos.nombre !== undefined ? { nombre } : {}),
+        ...(datos.postulantes !== undefined ? { postulantes: datos.postulantes } : {}),
+        ...(datos.garret !== undefined ? { garret: datos.garret } : {}),
+        ...(datos.arcos !== undefined ? { arcos: datos.arcos } : {}),
+        ...(datos.orientadoresExternos !== undefined ? { orientadoresExternos: datos.orientadoresExternos } : {}),
+        ...(datos.orientadoresInternos !== undefined ? { orientadoresInternos: datos.orientadoresInternos } : {}),
+        ...(datos.detectorFacial !== undefined ? { detectorFacial: datos.detectorFacial } : {}),
+        ...(datos.imagenTv !== undefined ? { imagenTv: datos.imagenTv } : {}),
+        ...(fechaExamen !== undefined ? { fechaExamen } : {}),
+        ...(datos.turno !== undefined ? { turno: datos.turno.trim().toUpperCase() } : {}),
+      },
+    });
     const tiposAfectados: TipoPersona[] = [];
     if (datos.postulantes !== undefined && datos.postulantes !== actual.postulantes) {
       tiposAfectados.push('CONTROLADOR', 'TECNICO', 'GUARDERO');
@@ -67,6 +103,7 @@ export class ProcesosService {
     if (datos.arcos !== undefined && datos.arcos !== actual.arcos) tiposAfectados.push('ARCOS');
     if (datos.orientadoresExternos !== undefined && datos.orientadoresExternos !== actual.orientadoresExternos) tiposAfectados.push('ORIENTADOR_EXTERNO');
     if (datos.orientadoresInternos !== undefined && datos.orientadoresInternos !== actual.orientadoresInternos) tiposAfectados.push('ORIENTADOR_INTERNO');
+    if (datos.detectorFacial !== undefined && datos.detectorFacial !== actual.detectorFacial) tiposAfectados.push('DETECTOR_FACIAL');
     if (datos.imagenTv !== undefined && datos.imagenTv !== actual.imagenTv) tiposAfectados.push('IMAGEN_TV');
     if (tiposAfectados.length) {
       await this.prisma.persona.updateMany({
@@ -160,7 +197,7 @@ export class ProcesosService {
   }
 
   private paramsAdmin(p: Proceso): ParamsAdmin {
-    return { garret: p.garret, arcos: p.arcos, orientadoresExternos: p.orientadoresExternos, orientadoresInternos: p.orientadoresInternos, imagenTv: p.imagenTv };
+    return { garret: p.garret, arcos: p.arcos, orientadoresExternos: p.orientadoresExternos, orientadoresInternos: p.orientadoresInternos, detectorFacial: p.detectorFacial, imagenTv: p.imagenTv };
   }
 
   async resumen(id: number) {
@@ -305,6 +342,7 @@ export class ProcesosService {
       ARCOS: proceso.arcos,
       ORIENTADOR_EXTERNO: proceso.orientadoresExternos,
       ORIENTADOR_INTERNO: proceso.orientadoresInternos,
+      DETECTOR_FACIAL: proceso.detectorFacial,
       IMAGEN_TV: proceso.imagenTv,
     };
     const cantidad = requeridos[tipo] ?? 0;
