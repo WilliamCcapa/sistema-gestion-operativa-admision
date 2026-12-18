@@ -80,7 +80,7 @@ Abre **http://localhost:3000** e inicia sesión con el usuario que crea el seed:
 
 1. **Dashboard**: aforo total, cobertura de postulantes, personal y estado por área.
 2. **Pabellones, Pisos y Aulas**: edita Filas × Columnas, marca aulas no disponibles, agrega pisos, aulas y pabellones.
-3. **Selección y Conteo**: ingresa el total de postulantes y marca pabellones; ves cuánto falta o sobra. *Autoseleccionar* marca pabellones en orden hasta cubrir.
+3. **Selección y Conteo**: ingresa el total de postulantes y marca aulas individuales o pabellones completos; ves cuánto falta o sobra. *Autoseleccionar* elige aulas en orden hasta cubrir la meta.
 4. **Cálculo de Personal**: controladores, técnicos (ajustables con +/−), guarderos, administrativos e Imagen/UNSA TV.
 5. **Administrar procesos**: crea, renombra, cambia postulantes y elimina procesos; cada uno conserva sus datos.
 6. **Registro de Personal**: habilitado al cubrir el aforo; carga candidatos para el proceso y sortea los requeridos con una animación visible.
@@ -129,7 +129,7 @@ curl -b cookies.txt -H "Content-Type: application/json" \
 `GET /usuarios/permisos` · `PUT /usuarios/permisos/:rol` (solo ADMIN)
 `GET|POST /pabellones` · `POST /pabellones/:id/pisos` · `POST /pisos/:id/aulas` · `PATCH /aulas/:id`
 `GET|POST /procesos` · `GET /procesos/activo` · `PATCH|DELETE /procesos/:id` · `POST /procesos/:id/activar` · `GET /procesos/:id/resumen`
-`PUT /procesos/:id/pabellones/:pabId/seleccion` · `POST /procesos/:id/seleccion/todos|auto` · `POST /procesos/:id/pabellones/:pabId/tecnicos`
+`PUT /procesos/:id/pabellones/:pabId/seleccion` · `PUT /procesos/:id/aulas/:aulaId/seleccion` · `POST /procesos/:id/seleccion/todos|auto` · `POST /procesos/:id/pabellones/:pabId/tecnicos`
 `GET|PUT /procesos/:id/asignaciones` · `PUT /procesos/:id/personal/sorteo` · `GET|POST /personas?procesoId=:id`
 
 El navegador llama a `/api/...` y Next.js lo reenvía a la API (`frontend/next.config.js`), por lo que la cookie

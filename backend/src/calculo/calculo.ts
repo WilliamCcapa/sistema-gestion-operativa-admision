@@ -16,6 +16,7 @@ export interface PabellonD {
   area: AreaT;
   puerta: string;
   seleccionado: boolean;
+  seleccionPabellon?: boolean;
   tecnicosOverride: number | null;
   pisos: PisoD[];
 }
@@ -73,6 +74,7 @@ export function resumenPabellones(pabs: PabellonD[]) {
       area: p.area,
       puerta: p.puerta,
       seleccionado: p.seleccionado,
+      seleccionPabellon: p.seleccionPabellon ?? false,
       pisos: p.pisos.length,
       totalAulas: m.totalAulas,
       aulasDisponibles: m.aulasDisponiblesTotales,

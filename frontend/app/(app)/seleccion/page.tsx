@@ -7,7 +7,7 @@ import { fmt } from '@/lib/api';
 import type { PabResumen } from '@/lib/types';
 
 export default function Seleccion() {
-  const { resumen, proceso, d, editarProceso, toggleAula, seleccionarTodos, puede } = useAforo();
+  const { resumen, proceso, d, editarProceso, togglePab, toggleAula, seleccionarTodos, puede } = useAforo();
   const puedeEditarSeleccion = puede('SELECCION', 'editar');
   const puedeEditarProceso = puede('PROCESOS', 'editar');
   const [pabellonAbierto, setPabellonAbierto] = useState<number | null>(null);
@@ -38,20 +38,33 @@ export default function Seleccion() {
         const aulasDisponibles = p.aulas.filter((a) => a.disponible).length;
         return (
           <div key={p.id} className={aulasSeleccionadas > 0 ? 'bg-unsa-crema/35' : ''}>
-            <button
-              type="button"
-              onClick={() => setPabellonAbierto(abiertas ? null : p.id)}
-              className="w-full p-4 flex items-center justify-between gap-3 text-left hover:bg-slate-50 transition-colors"
-            >
-              <span className="min-w-0">
-                <span className="text-xs sm:text-sm font-bold text-slate-900 block">{p.nombre}</span>
-                <span className="text-[11px] text-slate-500 block">{p.pisos} pisos • {aulasDisponibles} aulas disponibles • {p.puerta}</span>
-              </span>
-              <span className="text-right shrink-0">
-                <span className={`text-sm font-extrabold ${aulasSeleccionadas > 0 ? 'text-unsa-guinda' : 'text-slate-400'}`}>{aulasSeleccionadas}/{aulasDisponibles}</span>
-                <span className="text-[10px] text-slate-400 block">aulas tomadas</span>
-              </span>
-            </button>
+            <div className="flex items-center gap-2 pr-3">
+              <button
+                type="button"
+                onClick={() => setPabellonAbierto(abiertas ? null : p.id)}
+                className="min-w-0 flex-1 p-4 flex items-center justify-between gap-3 text-left hover:bg-slate-50 transition-colors"
+              >
+                <span className="min-w-0">
+                  <span className="text-xs sm:text-sm font-bold text-slate-900 block">{p.nombre}</span>
+                  <span className="text-[11px] text-slate-500 block">{p.pisos} pisos • {aulasDisponibles} aulas disponibles • {p.puerta}</span>
+                </span>
+                <span className="text-right shrink-0">
+                  <span className={`text-sm font-extrabold ${aulasSeleccionadas > 0 ? 'text-unsa-guinda' : 'text-slate-400'}`}>{aulasSeleccionadas}/{aulasDisponibles}</span>
+                  <span className="text-[10px] text-slate-400 block">aulas tomadas</span>
+                </span>
+              </button>
+              <label className={`shrink-0 flex items-center gap-1.5 text-[10px] font-semibold ${puedeEditarSeleccion && aulasDisponibles > 0 ? 'cursor-pointer text-slate-600' : 'cursor-not-allowed text-slate-400'}`}>
+                <input
+                  type="checkbox"
+                  checked={p.seleccionPabellon}
+                  disabled={!puedeEditarSeleccion || aulasDisponibles === 0}
+                  onChange={(e) => togglePab(p.id, e.target.checked)}
+                  aria-label={`Seleccionar todo el pabellón ${p.nombre}`}
+                  className="w-4 h-4 accent-[#800020]"
+                />
+                <span className="hidden sm:inline">Pabellón completo</span>
+              </label>
+            </div>
 
             {abiertas && (
               <div className="px-4 pb-4">
@@ -115,14 +128,14 @@ export default function Seleccion() {
           <div>
             <span className="text-[10px] font-bold text-unsa-guinda uppercase tracking-widest">Paso 2 • Cobertura de Demanda</span>
             <h2 className="text-lg font-bold text-slate-900">Selección de Aulas y Pabellones</h2>
-            <p className="text-xs text-slate-500">Solo puedes marcar aulas disponibles. Al llegar a la meta, las demás aulas quedan libres y no se pueden exceder los postulantes.</p>
+            <p className="text-xs text-slate-500">Puedes marcar aulas individuales o pabellones completos. Al llegar a la meta, las demás aulas quedan libres y no se pueden exceder los postulantes.</p>
           </div>
           {puedeEditarSeleccion && (
             <div className="flex flex-wrap items-center gap-2">
               <button onClick={() => seleccionarTodos(true)} className="px-3.5 py-2 bg-unsa-guinda hover:bg-unsa-guindaDark text-white text-xs font-semibold rounded-xl shadow-xs flex items-center space-x-1.5">
                 <Sparkles className="w-3.5 h-3.5 text-unsa-doradoLight" /><span>Seleccionar hasta la meta</span>
               </button>
-              <button onClick={() => seleccionarTodos(false)} className="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold rounded-xl">Limpiar aulas</button>
+              <button onClick={() => seleccionarTodos(false)} className="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold rounded-xl">Limpiar selección</button>
             </div>
           )}
         </div>
@@ -140,7 +153,7 @@ export default function Seleccion() {
           <div className={`p-4 rounded-xl border ${falta ? 'bg-amber-50 border-amber-300' : 'bg-emerald-50 border-emerald-300'}`}>
             <span className={`text-[11px] font-bold uppercase block ${falta ? 'text-amber-800' : 'text-emerald-800'}`}>{falta ? 'Postulantes sin aula' : 'Meta alcanzada'}</span>
             <span className={`text-2xl font-extrabold mt-1 block ${falta ? 'text-amber-900' : 'text-emerald-900'}`}>{falta ? `-${fmt(d.faltantes)}` : `+${fmt(d.sobrantes)} libres`}</span>
-            <span className={`text-[11px] ${falta ? 'text-amber-800' : 'text-emerald-700'}`}>{falta ? 'Marca aulas disponibles hasta cubrirlos' : 'Las aulas restantes quedan libres'}</span>
+            <span className={`text-[11px] ${falta ? 'text-amber-800' : 'text-emerald-700'}`}>{falta ? 'Marca aulas o pabellones disponibles hasta cubrirlos' : 'Las aulas restantes quedan libres'}</span>
           </div>
           <div className="bg-slate-50 p-4 rounded-xl border border-slate-200">
             <span className="text-[11px] font-bold text-slate-500 uppercase block">Personal Estimado</span>

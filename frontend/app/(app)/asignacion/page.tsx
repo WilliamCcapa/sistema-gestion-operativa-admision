@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { ChevronDown, DoorOpen, Download, FileText, IdCard, Printer, UserRoundCheck } from 'lucide-react';
+import { ChevronDown, DoorOpen, Download, FileText, Printer, UserRoundCheck } from 'lucide-react';
 import { useAforo } from '@/context/AforoContext';
 import { api, ApiError } from '@/lib/api';
 import { AREA_LABEL, type PersonaT, type TipoPersonal } from '@/lib/types';
@@ -16,6 +16,18 @@ const CARGO_POR_TIPO: Partial<Record<TipoPersonal, string>> = {
   ORIENTADOR_INTERNO: 'ORIENTADOR INTERNO',
   DETECTOR_FACIAL: 'ENCARGADO DEL DETECTOR FACIAL',
   IMAGEN_TV: 'PERSONAL DE IMAGEN Y TV',
+};
+
+const ETIQUETA_TIPO_PERSONAL: Record<TipoPersonal, string> = {
+  CONTROLADOR: 'Controladores',
+  TECNICO: 'Técnicos',
+  GUARDERO: 'Guarderos',
+  GARRET: 'Garret',
+  ARCOS: 'Arcos',
+  ORIENTADOR_EXTERNO: 'Orientadores externos',
+  ORIENTADOR_INTERNO: 'Orientadores internos',
+  DETECTOR_FACIAL: 'Detector facial',
+  IMAGEN_TV: 'Imagen y TV',
 };
 
 const EVENTO = {
@@ -33,6 +45,7 @@ interface Credencial {
   nombre: string;
   dni?: string;
   tipo: 'TECNICO' | 'CONTROLADOR' | 'ADMINISTRATIVO';
+  tipoPersonal: TipoPersonal;
   rolPrincipal: string;
   area: string;
   cargo1Label: string;
@@ -66,6 +79,10 @@ function nombreClave(nombre: string) {
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, ' ')
     .trim();
+}
+
+function esTipoPersonal(value: string): value is TipoPersonal {
+  return Object.prototype.hasOwnProperty.call(ETIQUETA_TIPO_PERSONAL, value);
 }
 
 function obtenerIngresoPorArea(area: string) {
@@ -233,43 +250,17 @@ function credencialSvg(c: Credencial, num: number, img: Imagenes = IMG_RUTAS) {
 </svg>`;
 }
 
-async function svgAPng(svg: string, ancho: number, alto: number, escala = 2): Promise<Uint8Array> {
-  const url = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml;charset=utf-8' }));
-  try {
-    const img = new Image();
-    img.width = ancho;
-    img.height = alto;
-    await new Promise<void>((resolve, reject) => {
-      img.onload = () => resolve();
-      img.onerror = () => reject(new Error('No se pudo renderizar la credencial'));
-      img.src = url;
-    });
-    const canvas = document.createElement('canvas');
-    canvas.width = ancho * escala;
-    canvas.height = alto * escala;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) throw new Error('Canvas no disponible');
-    ctx.fillStyle = '#fff';
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'));
-    if (!blob) throw new Error('No se pudo generar la imagen');
-    return new Uint8Array(await blob.arrayBuffer());
-  } finally {
-    URL.revokeObjectURL(url);
-  }
-}
-
 const ESTILO_CREDENCIALES = `
 .credencial-hoja{display:flex;flex-direction:column;align-items:center;gap:18px}
 .credencial-svg{width:100%;max-width:980px;background:#fff;border-radius:10px;box-shadow:0 4px 14px rgba(15,23,42,.12)}
 .credencial-svg svg{display:block;width:100%;height:auto}
+.credenciales-impresion{display:none}
 @media print{
   *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
   @page{size:A4 portrait;margin:8mm}
   body *{visibility:hidden}
   #printable-credenciales,#printable-credenciales *{visibility:visible}
-  #printable-credenciales{position:absolute;left:0;top:0;width:100%;padding:0!important;background:#fff!important}
+  #printable-credenciales{display:block!important;position:absolute;left:0;top:0;width:100%;padding:0!important;background:#fff!important}
   .credencial-hoja{display:block}
   .credencial-svg{width:194mm;height:62mm;max-width:none;margin:0 0 4mm;border-radius:0;box-shadow:none;break-inside:avoid;page-break-inside:avoid}
   .credencial-svg svg{width:194mm;height:62mm}
@@ -283,6 +274,7 @@ export default function Asignacion() {
   const [errorPersonal, setErrorPersonal] = useState(false);
   const [intentoCarga, setIntentoCarga] = useState(0);
   const [generandoWord, setGenerandoWord] = useState(false);
+  const [tipoFiltro, setTipoFiltro] = useState<'TODOS' | TipoPersonal>('TODOS');
   const [imagenes, setImagenes] = useState<Imagenes>(IMG_RUTAS);
   const puedeEditar = puede('ASIGNACION', 'editar');
   const [abiertos, setAbiertos] = useState<number[]>([]);
@@ -319,7 +311,8 @@ export default function Asignacion() {
 
   const cicloCredencial = proceso?.nombre?.trim() || 'PROCESO DE ADMISIÓN';
   const fechaCredencial = formatearFechaExamen(proceso?.fechaExamen);
-  const turnoCredencial = proceso?.turno?.trim().toUpperCase() || 'MAÑANA';
+  const turnoProceso = proceso?.turno?.trim().toUpperCase();
+  const turnoCredencial = turnoProceso === 'TARDE' ? 'MAÑANA Y TARDE' : turnoProceso || 'MAÑANA';
 
   const credencialesAsignadas: Credencial[] = grupos.flatMap((grupo) => {
     const asignadas: Credencial[] = [];
@@ -338,6 +331,7 @@ export default function Asignacion() {
         nombre: grupo.tecnico.trim(),
         dni: dniPorNombre.get(nombreClave(grupo.tecnico)),
         tipo: 'TECNICO',
+        tipoPersonal: 'TECNICO',
         rolPrincipal: 'TÉCNICO ENCARGADO',
         area: areaTexto,
         cargo1Label: 'PABELLÓN',
@@ -358,6 +352,7 @@ export default function Asignacion() {
           nombre: aula.controlador.trim(),
           dni: dniPorNombre.get(nombreClave(aula.controlador)),
           tipo: 'CONTROLADOR',
+          tipoPersonal: 'CONTROLADOR',
           rolPrincipal: 'CONTROLADOR DE AULA',
           area: areaTexto,
           cargo1Label: 'PABELLÓN',
@@ -386,6 +381,7 @@ export default function Asignacion() {
         nombre: `${persona.apellidos} ${persona.nombres}`.trim(),
         dni: persona.dni,
         tipo: 'ADMINISTRATIVO',
+        tipoPersonal: persona.tipo,
         rolPrincipal: 'APOYO ADMINISTRATIVO',
         area: areaTexto,
         cargo1Label: 'CARGO 1',
@@ -401,44 +397,163 @@ export default function Asignacion() {
     });
 
   const credenciales = [...credencialesAsignadas, ...credencialesAdicionales];
+  const credencialesFiltradas = tipoFiltro === 'TODOS'
+    ? credenciales
+    : credenciales.filter((credencial) => credencial.tipoPersonal === tipoFiltro);
   const nombresPendientes = grupos.reduce(
     (total, grupo) => total + Number(!nombreAsignado(grupo.tecnico)) + grupo.aulas.filter((aula) => !nombreAsignado(aula.controlador)).length,
     0,
   );
 
-  // Genera un .docx real (4 credenciales por hoja A4) con cada credencial como imagen idéntica al diseño en pantalla.
+  // El diseño de Word usa párrafos y tablas para que los datos queden editables.
   async function descargarWord() {
-    if (generandoWord || credenciales.length === 0) return;
+    if (generandoWord || credencialesFiltradas.length === 0) return;
     setGenerandoWord(true);
     try {
-      const { Document, Packer, Paragraph, ImageRun } = await import('docx');
-      const imgs = await cargarImagenes();
-      const parrafos: InstanceType<typeof Paragraph>[] = [];
-      for (let i = 0; i < credenciales.length; i++) {
-        const data = await svgAPng(credencialSvg(credenciales[i], i + 1, imgs), 1940, 620, 2);
-        parrafos.push(new Paragraph({
-          spacing: { before: 0, after: 100 },
-          children: [new ImageRun({ type: 'png', data, transformation: { width: 733, height: 234 } })],
-        }));
-      }
+      const {
+        AlignmentType,
+        BorderStyle,
+        Document,
+        HeightRule,
+        ImageRun,
+        Packer,
+        Paragraph,
+        ShadingType,
+        Table,
+        TableCell,
+        TableLayoutType,
+        TableRow,
+        TextRun,
+        WidthType,
+      } = await import('docx');
+      const cargarImagenDocx = async (ruta: string) => {
+        const respuesta = await fetch(ruta);
+        if (!respuesta.ok) throw new Error(`No se pudo cargar ${ruta}`);
+        return new Uint8Array(await respuesta.arrayBuffer());
+      };
+      const [logo, sello] = await Promise.all([
+        cargarImagenDocx(IMG_RUTAS.logo),
+        cargarImagenDocx(IMG_RUTAS.sello),
+      ]);
+      const anchoColumna = 5499;
+      const anchoTabla = anchoColumna * 2;
+      const filas = credencialesFiltradas.map((credencial, indice) => {
+        const numero = String(indice + 1).padStart(3, '0');
+        const paleta = credencial.tipo === 'TECNICO'
+          ? { medio: '2563EB', oscuro: '1E3A8A', claro: 'EFF6FF' }
+          : credencial.tipo === 'CONTROLADOR'
+            ? { medio: '16A34A', oscuro: '14532D', claro: 'F0FDF4' }
+            : { medio: '800020', oscuro: '5A0017', claro: 'FFF1F2' };
+        const linea = (
+          texto: string,
+          estilo: { size?: number; color?: string; bold?: boolean; centered?: boolean; fill?: string; after?: number } = {},
+        ) => new Paragraph({
+          alignment: estilo.centered ? AlignmentType.CENTER : AlignmentType.LEFT,
+          spacing: { before: 0, after: estilo.after ?? 45 },
+          ...(estilo.fill ? { shading: { type: ShadingType.CLEAR, fill: estilo.fill } } : {}),
+          children: [new TextRun({
+            text: texto,
+            font: 'Arial',
+            size: estilo.size ?? 14,
+            color: estilo.color ?? '1A1A1A',
+            bold: estilo.bold ?? false,
+          })],
+        });
+        const campo = (etiqueta: string, valor: string) => new Paragraph({
+          spacing: { before: 0, after: 30 },
+          children: [
+            new TextRun({ text: `${etiqueta}: `, font: 'Arial', size: 13, bold: true, color: paleta.medio }),
+            new TextRun({ text: valor || '—', font: 'Arial', size: 13, bold: true, color: '1A1A1A' }),
+          ],
+        });
+        const frente = [
+          new Paragraph({
+            spacing: { before: 0, after: 25 },
+            shading: { type: ShadingType.CLEAR, fill: paleta.oscuro },
+            children: [
+              new ImageRun({ type: 'png', data: logo, transformation: { width: 22, height: 22 } }),
+              new TextRun({ text: '  UNIVERSIDAD NACIONAL DE SAN AGUSTÍN', font: 'Arial', size: 13, color: 'FFFFFF', bold: true }),
+            ],
+          }),
+          linea('EVALUACIÓN DE CONOCIMIENTOS', { size: 15, color: 'FFFFFF', bold: true, fill: paleta.oscuro, after: 25 }),
+          linea(`PROCESO ${credencial.ciclo}  ·  N° ${numero}`, { size: 13, color: 'F1DC8A', bold: true, fill: paleta.oscuro, after: 75 }),
+          linea(credencial.rolPrincipal, { size: 20, color: paleta.oscuro, bold: true, centered: true, fill: paleta.claro, after: 70 }),
+          linea(credencial.nombre, { size: 18, bold: true, centered: true, after: 55 }),
+          campo('ÁREA', credencial.area),
+          campo(credencial.cargo1Label, credencial.cargo1Valor),
+          campo(credencial.cargo2Label, credencial.cargo2Valor),
+          campo('INGRESO', credencial.ingreso),
+          linea(`${credencial.fecha}  ·  TURNO ${credencial.turno}`, { size: 12, color: 'FFFFFF', bold: true, centered: true, fill: paleta.oscuro, after: 0 }),
+        ];
+        const reverso = [
+          linea(credencial.fecha, { size: 16, color: 'FFFFFF', bold: true, fill: paleta.oscuro, after: 40 }),
+          linea(`COORDINACIÓN: ${credencial.coordinacion}`, { size: 13, color: 'FFFFFF', bold: true, fill: paleta.oscuro, after: 30 }),
+          linea(`TURNO: ${credencial.turno}`, { size: 13, color: 'F1DC8A', bold: true, fill: paleta.oscuro, after: 70 }),
+          linea(LEGAL[0], { size: 12, centered: true, fill: paleta.claro, after: 25 }),
+          linea(LEGAL[1], { size: 12, centered: true, fill: paleta.claro, after: 100 }),
+          linea('FIRMA', { size: 11, color: '687568', centered: true, after: 20 }),
+          new Paragraph({
+            alignment: AlignmentType.CENTER,
+            spacing: { before: 0, after: 20 },
+            children: [new ImageRun({ type: 'jpg', data: sello, transformation: { width: 42, height: 34 } })],
+          }),
+          linea('________________________________________', { size: 13, centered: true, after: 30 }),
+          linea(credencial.nombre, { size: 15, bold: true, centered: true, after: 25 }),
+          ...(credencial.dni ? [linea(`DNI: ${credencial.dni}`, { size: 14, color: paleta.medio, bold: true, centered: true, after: 50 })] : []),
+          linea('UNSA · DIRECCIÓN DE ADMISIÓN', { size: 12, color: 'FFFFFF', bold: true, centered: true, fill: paleta.oscuro, after: 0 }),
+        ];
+        const bordes = {
+          top: { style: BorderStyle.SINGLE, size: 5, color: paleta.medio },
+          bottom: { style: BorderStyle.SINGLE, size: 5, color: paleta.medio },
+          left: { style: BorderStyle.SINGLE, size: 5, color: paleta.medio },
+          right: { style: BorderStyle.SINGLE, size: 5, color: paleta.medio },
+        };
+        const celda = (contenido: InstanceType<typeof Paragraph>[]) => new TableCell({
+          children: contenido,
+          width: { size: anchoColumna, type: WidthType.DXA },
+          margins: { top: 65, bottom: 65, left: 90, right: 90 },
+          shading: { type: ShadingType.CLEAR, fill: 'FFFFFF' },
+          borders: bordes,
+        });
+        return new TableRow({
+          cantSplit: true,
+          height: { value: 3512, rule: HeightRule.ATLEAST },
+          children: [celda(frente), celda(reverso)],
+        });
+      });
+      const tabla = new Table({
+        rows: filas,
+        width: { size: anchoTabla, type: WidthType.DXA },
+        columnWidths: [anchoColumna, anchoColumna],
+        layout: TableLayoutType.FIXED,
+        borders: {
+          top: { style: BorderStyle.SINGLE, size: 5, color: '9DB58A' },
+          bottom: { style: BorderStyle.SINGLE, size: 5, color: '9DB58A' },
+          left: { style: BorderStyle.SINGLE, size: 5, color: '9DB58A' },
+          right: { style: BorderStyle.SINGLE, size: 5, color: '9DB58A' },
+          insideVertical: { style: BorderStyle.SINGLE, size: 5, color: '9DB58A' },
+          insideHorizontal: { style: BorderStyle.SINGLE, size: 5, color: 'FFFFFF' },
+        },
+      });
       const documento = new Document({
         creator: 'UNSA - Dirección de Admisión',
-        title: 'Credenciales de personal UNSA',
+        title: `Credenciales ${tipoFiltro === 'TODOS' ? 'de personal' : `de ${ETIQUETA_TIPO_PERSONAL[tipoFiltro]}`} UNSA`,
         sections: [{
           properties: { page: { size: { width: 11906, height: 16838 }, margin: { top: 454, bottom: 454, left: 454, right: 454 } } },
-          children: parrafos,
+          children: [tabla],
         }],
       });
       const blob = await Packer.toBlob(documento);
       const url = URL.createObjectURL(blob);
+      const nombreArchivo = `Credenciales_${tipoFiltro === 'TODOS' ? 'Personal' : tipoFiltro}_UNSA.docx`;
       const enlace = document.createElement('a');
       enlace.href = url;
-      enlace.download = 'Credenciales_Personal_UNSA.docx';
+      enlace.download = nombreArchivo;
       document.body.appendChild(enlace);
       enlace.click();
       enlace.remove();
       window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-      toast('Word generado', 'Se descargó Credenciales_Personal_UNSA.docx');
+      toast('Word editable generado', `Se descargó ${nombreArchivo}`);
     } catch (error) {
       toast('No se pudo generar el Word', error instanceof Error ? error.message : 'Error inesperado', true);
     } finally {
@@ -461,7 +576,7 @@ export default function Asignacion() {
       {items.length === 0 ? (
         <p className="p-6 text-center text-xs text-slate-400">No hay aulas asignadas en esta área.</p>
       ) : (
-        <div className="divide-y divide-slate-100">
+        <div className="divide-y divide-slate-100 space-x-1 reduce-motion">
           {listaPabellones(items).map((pabellon) => {
             const gruposPabellon = items.filter((grupo) => grupo.pabellonId === pabellon.pabellonId);
             const abierto = abiertos.includes(pabellon.pabellonId);
@@ -565,20 +680,37 @@ export default function Asignacion() {
             <div className="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-100">
               <div>
                 <span className="text-[10px] font-bold text-unsa-guinda uppercase tracking-widest">Credenciales del proceso</span>
-                <h3 className="text-base font-bold text-slate-900 mt-1">Credenciales para todo el personal asignado</h3>
+                <h3 className="text-base font-bold text-slate-900 mt-1">
+                  Credenciales para {tipoFiltro === 'TODOS' ? 'todo el personal asignado' : ETIQUETA_TIPO_PERSONAL[tipoFiltro].toLowerCase()}
+                </h3>
                 <p className="text-xs text-slate-500 mt-1">
                   {cargandoPersonal
                     ? 'Cargando personal sorteado…'
-                    : `${credenciales.length} credenciales listas para descargar o imprimir`}
+                    : `${credencialesFiltradas.length} credenciales listas para descargar o imprimir`}
                   {!cargandoPersonal && nombresPendientes > 0 && ` · ${nombresPendientes} asignaciones sin nombre se omiten`}.
                 </p>
+                <p className="text-[11px] text-slate-400 mt-1">En el Word, los datos quedan editables; el logo y el sello se conservan como imágenes.</p>
               </div>
               <div className="flex flex-wrap gap-2">
-                <button type="button" onClick={descargarWord} disabled={credenciales.length === 0 || cargandoPersonal || errorPersonal || generandoWord}
+                <label className="flex items-center gap-2 px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-700">
+                  Tipo de personal
+                  <select value={tipoFiltro} onChange={(e) => {
+                    const value = e.target.value;
+                    if (value === 'TODOS') setTipoFiltro('TODOS');
+                    else if (esTipoPersonal(value)) setTipoFiltro(value);
+                  }}
+                    className="max-w-48 bg-transparent text-xs font-medium outline-none">
+                    <option value="TODOS">Todo el personal</option>
+                    {Object.entries(ETIQUETA_TIPO_PERSONAL).map(([tipo, etiqueta]) => (
+                      <option key={tipo} value={tipo}>{etiqueta}</option>
+                    ))}
+                  </select>
+                </label>
+                <button type="button" onClick={descargarWord} disabled={credencialesFiltradas.length === 0 || cargandoPersonal || errorPersonal || generandoWord}
                   className="inline-flex items-center gap-2 px-3.5 py-2.5 rounded-xl bg-blue-700 hover:bg-blue-800 disabled:bg-slate-300 text-white text-xs font-semibold transition-colors">
-                  <Download className="w-4 h-4" />{generandoWord ? 'Generando…' : 'Descargar Word'}
+                  <Download className="w-4 h-4" />{generandoWord ? 'Generando…' : 'Descargar Word editable'}
                 </button>
-                <button type="button" onClick={() => window.print()} disabled={credenciales.length === 0 || cargandoPersonal || errorPersonal}
+                <button type="button" onClick={() => window.print()} disabled={credencialesFiltradas.length === 0 || cargandoPersonal || errorPersonal}
                   className="inline-flex items-center gap-2 px-3.5 py-2.5 rounded-xl bg-unsa-guinda hover:bg-unsa-guindaDark disabled:bg-slate-300 text-white text-xs font-semibold transition-colors">
                   <Printer className="w-4 h-4" />Imprimir / Guardar PDF
                 </button>
@@ -590,18 +722,10 @@ export default function Asignacion() {
                 <button type="button" onClick={() => setIntentoCarga((actual) => actual + 1)} className="text-xs font-bold text-rose-900 underline">Reintentar</button>
               </div>
             )}
-            <div id="printable-credenciales" className="p-5 sm:p-8 bg-slate-50/60">
-              {cargandoPersonal ? (
-                <p className="py-8 text-center text-xs text-slate-500">Cargando la lista de personal seleccionado…</p>
-              ) : credenciales.length === 0 ? (
-                <div className="py-8 text-center">
-                  <IdCard className="w-8 h-8 mx-auto text-slate-300" />
-                  <p className="text-sm font-semibold text-slate-700 mt-2">Aún no hay personal asignado para generar credenciales</p>
-                  <p className="text-xs text-slate-500 mt-1">Completa los sorteos y asignaciones de personal primero.</p>
-                </div>
-              ) : (
+            <div id="printable-credenciales" className="credenciales-impresion p-5 sm:p-8 bg-slate-50/60">
+              {!cargandoPersonal && !errorPersonal && credencialesFiltradas.length > 0 && (
                 <div className="credencial-hoja">
-                  {credenciales.map((c, i) => (
+                  {credencialesFiltradas.map((c, i) => (
                     <div
                       key={c.id}
                       className="credencial-svg"

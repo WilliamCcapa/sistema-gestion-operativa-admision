@@ -47,6 +47,7 @@ export interface PabResumen {
   area: Area;
   puerta: string;
   seleccionado: boolean;
+  seleccionPabellon: boolean;
   pisos: number;
   totalAulas: number;
   aulasDisponibles: number;

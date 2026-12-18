@@ -151,30 +151,27 @@ export class ProcesosService {
     ]);
     const porPab = new Map(sel.map((s) => [s.pabellonId, s]));
     const porAula = new Map(selAulas.map((s) => [s.aulaId, s.seleccionado]));
-    const haySeleccionPorAula = selAulas.length > 0;
     const resultado = pabs.map((p) => ({
       id: p.id,
       codigo: p.codigo,
       nombre: p.nombre,
       area: p.area,
       puerta: p.puerta,
-      seleccionado: haySeleccionPorAula
-        ? p.pisos.some((pi) => pi.aulas.some((a) => porAula.get(a.id) === true))
-        : (porPab.get(p.id)?.seleccionado ?? false),
+      seleccionPabellon: porPab.get(p.id)?.seleccionado ?? false,
+      seleccionado: porPab.get(p.id)?.seleccionado ?? false,
       tecnicosOverride: porPab.get(p.id)?.tecnicosOverride ?? null,
       pisos: p.pisos.map((pi) => ({
         numero: pi.numero,
         nombre: pi.nombre,
         aulas: pi.aulas.map((a) => {
-          const seleccionadoExplicito = porAula.get(a.id);
           return {
             id: a.id,
             codigo: a.codigo,
             filas: a.filas,
             columnas: a.columnas,
             disponible: a.disponible,
-            seleccionada: haySeleccionPorAula
-              ? seleccionadoExplicito === true
+            seleccionada: porAula.has(a.id)
+              ? porAula.get(a.id) === true
               : (porPab.get(p.id)?.seleccionado ?? false),
           };
         }),
@@ -214,13 +211,38 @@ export class ProcesosService {
   }
 
   async seleccionar(procesoId: number, pabellonId: number, seleccionado: boolean) {
-    await this.obtener(procesoId);
+    const proceso = await this.obtener(procesoId);
     await this.exigirPabellonUsable(pabellonId);
-    await this.prisma.procesoPabellon.upsert({
-      where: { procesoId_pabellonId: { procesoId, pabellonId } },
-      update: { seleccionado },
-      create: { procesoId, pabellonId, seleccionado },
+    const aulas = await this.prisma.aula.findMany({
+      where: { piso: { pabellonId } },
+      select: { id: true, disponible: true },
     });
+    if (seleccionado) {
+      if (!aulas.some((aula) => aula.disponible)) {
+        throw new BadRequestException('El pabellón no tiene aulas disponibles');
+      }
+      const actual = await this.prisma.procesoPabellon.findUnique({
+        where: { procesoId_pabellonId: { procesoId, pabellonId } },
+      });
+      if (!actual?.seleccionado) {
+        const resumen = await this.resumen(procesoId);
+        if (resumen.aforoSeleccionado >= proceso.postulantes) {
+          throw new BadRequestException(
+            `La meta de ${proceso.postulantes} postulantes ya está cubierta.`,
+          );
+        }
+      }
+    }
+    await this.prisma.$transaction([
+      this.prisma.procesoAula.deleteMany({
+        where: { procesoId, aulaId: { in: aulas.map((aula) => aula.id) } },
+      }),
+      this.prisma.procesoPabellon.upsert({
+        where: { procesoId_pabellonId: { procesoId, pabellonId } },
+        update: { seleccionado },
+        create: { procesoId, pabellonId, seleccionado },
+      }),
+    ]);
     return this.resumen(procesoId);
   }
 
@@ -287,13 +309,16 @@ export class ProcesosService {
       select: { id: true },
     });
     await this.prisma.$transaction(
-      todasAulas.map((aula) =>
-        this.prisma.procesoAula.upsert({
-          where: { procesoId_aulaId: { procesoId, aulaId: aula.id } },
-          update: { seleccionado: elegidos.has(aula.id) },
-          create: { procesoId, aulaId: aula.id, seleccionado: elegidos.has(aula.id) },
-        }),
-      ),
+      [
+        ...todasAulas.map((aula) =>
+          this.prisma.procesoAula.upsert({
+            where: { procesoId_aulaId: { procesoId, aulaId: aula.id } },
+            update: { seleccionado: elegidos.has(aula.id) },
+            create: { procesoId, aulaId: aula.id, seleccionado: elegidos.has(aula.id) },
+          }),
+        ),
+        this.prisma.procesoPabellon.updateMany({ where: { procesoId }, data: { seleccionado: false } }),
+      ],
     );
     return this.resumen(procesoId);
   }

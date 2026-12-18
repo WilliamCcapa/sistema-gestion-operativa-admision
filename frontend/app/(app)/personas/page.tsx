@@ -13,7 +13,7 @@ export default function Personas() {
     <section className="tab-content space-y-4">
       <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-2xs">
         <span className="text-[10px] font-bold text-unsa-guinda uppercase tracking-widest">
-          Paso 5 • Registro de Recursos Humanos
+          Paso 6 • Registro de Recursos Humanos
         </span>
         <h2 className="text-lg font-bold text-slate-900">
           Registro del personal requerido
