@@ -6,7 +6,7 @@ import { Interfaz, Prisma, TipoPersona } from '@prisma/client';
 import { Transform, Type } from 'class-transformer';
 import {
   ArrayMaxSize, ArrayMinSize, IsArray, IsEnum, IsInt, IsOptional, IsString,
-  Matches, Min, MinLength, ValidateNested,
+  Matches, Max, MaxLength, Min, MinLength, ValidateNested,
 } from 'class-validator';
 import { PrismaService } from '../prisma/prisma.service';
 import { Permiso, Permisos } from '../auth/decorators';
@@ -51,6 +51,9 @@ class MasivoDto {
 
 class FiltroDto {
   @IsOptional() @IsEnum(TipoPersona) tipo?: TipoPersona;
+  @Type(() => Number) @IsOptional() @IsInt() @Min(1) page?: number;
+  @Type(() => Number) @IsOptional() @IsInt() @Min(1) @Max(100) pageSize?: number;
+  @IsOptional() @IsString() @MaxLength(100) search?: string;
 }
 
 @Controller('personas')
@@ -66,11 +69,42 @@ export class PersonasController {
 
   @Get()
   @Permiso(Interfaz.PERSONAS, 'ver')
-  listar(@Query('procesoId', ParseIntPipe) procesoId: number, @Query() q: FiltroDto) {
-    return this.prisma.persona.findMany({
-      where: { procesoId, activo: true, ...(q.tipo ? { tipo: q.tipo } : {}) },
-      orderBy: [{ apellidos: 'asc' }, { nombres: 'asc' }],
+  async listar(@Query('procesoId', ParseIntPipe) procesoId: number, @Query() q: FiltroDto) {
+    const termino = q.search?.trim();
+    const where: Prisma.PersonaWhereInput = {
+      procesoId,
+      activo: true,
+      ...(q.tipo ? { tipo: q.tipo } : {}),
+      ...(termino ? {
+        OR: [
+          { apellidos: { contains: termino, mode: 'insensitive' } },
+          { nombres: { contains: termino, mode: 'insensitive' } },
+          { dni: { contains: termino } },
+        ],
+      } : {}),
+    };
+    const orderBy: Prisma.PersonaOrderByWithRelationInput[] = [
+      { apellidos: 'asc' },
+      { nombres: 'asc' },
+      { id: 'asc' },
+    ];
+
+    if (q.page === undefined && q.pageSize === undefined && q.search === undefined) {
+      return this.prisma.persona.findMany({ where, orderBy });
+    }
+
+    const pageSize = q.pageSize ?? 25;
+    const total = await this.prisma.persona.count({ where });
+    const totalPages = Math.ceil(total / pageSize);
+    const page = totalPages === 0 ? 1 : Math.min(q.page ?? 1, totalPages);
+    const data = await this.prisma.persona.findMany({
+      where,
+      orderBy,
+      skip: (page - 1) * pageSize,
+      take: pageSize,
     });
+
+    return { data, total, page, pageSize, totalPages };
   }
 
   @Permiso(Interfaz.PERSONAS, 'crear')

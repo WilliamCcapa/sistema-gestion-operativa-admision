@@ -1,7 +1,9 @@
 import { Body, Controller, Delete, Get, Param, ParseIntPipe, Patch, Post, Put } from '@nestjs/common';
 import { Interfaz, TipoPersona } from '@prisma/client';
-import { IsArray, IsBoolean, IsEnum, IsInt, IsOptional, IsString, Matches, MaxLength, Min, MinLength, Max } from 'class-validator';
+import { Type } from 'class-transformer';
+import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsEnum, IsInt, IsOptional, IsString, Matches, MaxLength, Min, MinLength, Max, ValidateNested } from 'class-validator';
 import { AlgunoPermiso, Permiso } from '../auth/decorators';
+import { PostulantesService } from './postulantes.service';
 import { ProcesosService } from './procesos.service';
 
 const LECTURAS_COMPARTIDAS = [
@@ -41,6 +43,43 @@ class RenombrarDto {
   @Matches(/^(TEC|CTRL)\|[A-Z]{3}-\d{2}\|\d+$/, { message: 'Clave de asignación inválida' }) clave: string;
   @IsString() @MaxLength(120) nombre: string;
 }
+class CoordinacionGrupoDto {
+  @IsString() @MaxLength(120) clave: string;
+  @Type(() => Number) @IsInt() @Min(1) pabellonId: number;
+}
+class CredencialPersonalDto {
+  @IsString() @MinLength(2) @MaxLength(120) cargo2: string;
+  @Type(() => Number) @IsInt() @Min(1) coordinacionPabellonId: number;
+}
+class ConteoProgramaDto {
+  @IsString() @MaxLength(80) codigo: string;
+  @Type(() => Number) @IsInt() @Min(0) @Max(200000) postulantes: number;
+}
+class ImportarProgramasDto {
+  @IsArray() @ArrayMinSize(1) @ArrayMaxSize(100)
+  @ValidateNested({ each: true }) @Type(() => ConteoProgramaDto)
+  programas: ConteoProgramaDto[];
+}
+class DestinoProgramaDto {
+  @IsString() @MaxLength(80) codigo: string;
+  @IsArray() @ArrayMaxSize(100) @IsInt({ each: true }) @Min(1, { each: true })
+  pabellonIds: number[];
+}
+class DistribuirProgramasDto {
+  @IsArray() @ArrayMinSize(1) @ArrayMaxSize(100)
+  @ValidateNested({ each: true }) @Type(() => DestinoProgramaDto)
+  programas: DestinoProgramaDto[];
+}
+class DistribucionAulaDto {
+  @IsString() @MaxLength(80) codigo: string;
+  @Type(() => Number) @IsInt() @Min(1) aulaId: number;
+  @Type(() => Number) @IsInt() @Min(0) @Max(200000) postulantes: number;
+}
+class GuardarDistribucionDto {
+  @IsArray() @ArrayMaxSize(50000)
+  @ValidateNested({ each: true }) @Type(() => DistribucionAulaDto)
+  items: DistribucionAulaDto[];
+}
 class SorteoDto {
   @IsEnum(TipoPersona) tipo: TipoPersona;
   @IsArray() @IsInt({ each: true }) personaIds: number[];
@@ -48,7 +87,7 @@ class SorteoDto {
 
 @Controller('procesos')
 export class ProcesosController {
-  constructor(private svc: ProcesosService) {}
+  constructor(private svc: ProcesosService, private postulantes: PostulantesService) {}
 
   @Permiso(Interfaz.PROCESOS, 'ver')
   @Get() listar() { return this.svc.listar(); }
@@ -62,6 +101,34 @@ export class ProcesosController {
 
   @Permiso(Interfaz.PROCESOS, 'ver')
   @Get(':id') obtener(@Param('id', ParseIntPipe) id: number) { return this.svc.obtener(id); }
+
+  @Permiso(Interfaz.SELECCION, 'ver')
+  @Get(':id/postulantes-programas')
+  listarPostulantesProgramas(@Param('id', ParseIntPipe) id: number) { return this.postulantes.listar(id); }
+
+  @Permiso(Interfaz.SELECCION, 'editar')
+  @Put(':id/postulantes-programas')
+  importarPostulantesProgramas(@Param('id', ParseIntPipe) id: number, @Body() dto: ImportarProgramasDto) {
+    return this.postulantes.importar(id, dto.programas);
+  }
+
+  @Permiso(Interfaz.SELECCION, 'editar')
+  @Put(':id/postulantes-programas/distribuir')
+  distribuirPostulantesProgramas(@Param('id', ParseIntPipe) id: number, @Body() dto: DistribuirProgramasDto) {
+    return this.postulantes.distribuir(id, dto.programas);
+  }
+
+  @Permiso(Interfaz.SELECCION, 'editar')
+  @Put(':id/postulantes-programas/distribucion')
+  guardarDistribucionProgramas(@Param('id', ParseIntPipe) id: number, @Body() dto: GuardarDistribucionDto) {
+    return this.postulantes.guardarDistribucion(id, dto.items);
+  }
+
+  @Permiso(Interfaz.SELECCION, 'editar')
+  @Delete(':id/postulantes-programas/distribucion')
+  limpiarDistribucionProgramas(@Param('id', ParseIntPipe) id: number) {
+    return this.postulantes.limpiarDistribucion(id);
+  }
 
   @Permiso(Interfaz.PROCESOS, 'editar')
   @Patch(':id')
@@ -110,6 +177,22 @@ export class ProcesosController {
   @Permiso(Interfaz.ASIGNACION, 'editar')
   @Put(':id/asignaciones')
   renombrar(@Param('id', ParseIntPipe) id: number, @Body() dto: RenombrarDto) { return this.svc.renombrar(id, dto.clave, dto.nombre); }
+
+  @Permiso(Interfaz.ASIGNACION, 'editar')
+  @Put(':id/asignaciones/coordinacion')
+  actualizarCoordinacionGrupo(@Param('id', ParseIntPipe) id: number, @Body() dto: CoordinacionGrupoDto) {
+    return this.svc.actualizarCoordinacionGrupo(id, dto.clave, dto.pabellonId);
+  }
+
+  @Permiso(Interfaz.ASIGNACION, 'editar')
+  @Put(':id/personal/:personaId/credencial')
+  actualizarCredencialPersonal(
+    @Param('id', ParseIntPipe) id: number,
+    @Param('personaId', ParseIntPipe) personaId: number,
+    @Body() dto: CredencialPersonalDto,
+  ) {
+    return this.svc.actualizarCredencialPersonal(id, personaId, dto.cargo2, dto.coordinacionPabellonId);
+  }
 
   @Permiso(Interfaz.PERSONAS, 'editar')
   @Put(':id/personal/sorteo')

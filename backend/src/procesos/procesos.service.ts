@@ -4,6 +4,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import {
   construirGrupos, metricas, PabellonD, ParamsAdmin, tecnicosPara, totales,
 } from '../calculo/calculo';
+import { PROGRAMAS_ESTUDIO } from '../programas/programas';
 
 export interface DatosProceso {
   nombre?: string;
@@ -16,6 +17,22 @@ export interface DatosProceso {
   orientadoresInternos?: number;
   detectorFacial?: number;
   imagenTv?: number;
+}
+
+export interface ConteoProgramaInput {
+  codigo: string;
+  postulantes: number;
+}
+
+export interface DestinosProgramaInput {
+  codigo: string;
+  pabellonIds: number[];
+}
+
+export interface AulaProgramaInput {
+  codigo: string;
+  aulaId: number;
+  postulantes: number;
 }
 
 @Injectable()
@@ -63,6 +80,12 @@ export class ProcesosService {
 
   async actualizar(id: number, datos: DatosProceso) {
     const actual = await this.obtener(id);
+    if (datos.postulantes !== undefined && datos.postulantes !== actual.postulantes) {
+      const demandaProgramas = await this.prisma.programaDemanda.count({ where: { procesoId: id } });
+      if (demandaProgramas > 0) {
+        throw new BadRequestException('El total se calcula desde los postulantes por programa; actualízalo en esa interfaz');
+      }
+    }
     const nombre = datos.nombre?.trim();
     if (datos.nombre !== undefined && (!nombre || nombre.length < 3)) {
       throw new BadRequestException('El nombre del proceso debe tener al menos 3 caracteres');
@@ -111,7 +134,7 @@ export class ProcesosService {
         data: { seleccionado: false, ordenSorteo: null },
       });
     }
-    if (datos.postulantes !== undefined) await this.autoseleccionar(id);
+    if (datos.postulantes !== undefined && datos.postulantes !== actual.postulantes) await this.autoseleccionar(id);
     return this.obtener(id);
   }
 
@@ -140,7 +163,7 @@ export class ProcesosService {
   }
 
   /** Pabellones con la selección propia del proceso, en el formato que usa el cálculo. */
-  async cargarPabellones(procesoId: number, postulantes: number): Promise<PabellonD[]> {
+  async cargarPabellones(procesoId: number, postulantes: number, limitarAforo = true): Promise<PabellonD[]> {
     const [pabs, sel, selAulas] = await Promise.all([
       this.prisma.pabellon.findMany({
         orderBy: { id: 'asc' },
@@ -170,6 +193,7 @@ export class ProcesosService {
             filas: a.filas,
             columnas: a.columnas,
             disponible: a.disponible,
+            asistentesAdministrativos: a.asistentesAdministrativos,
             seleccionada: porAula.has(a.id)
               ? porAula.get(a.id) === true
               : (porPab.get(p.id)?.seleccionado ?? false),
@@ -177,18 +201,20 @@ export class ProcesosService {
         }),
       })),
     }));
-    let restantes = postulantes;
-    for (const pabellon of resultado) {
-      for (const piso of pabellon.pisos) {
-        for (const aula of piso.aulas) {
-          if (!aula.disponible || !aula.seleccionada) continue;
-          if (restantes <= 0) aula.seleccionada = false;
-          else restantes = Math.max(0, restantes - aula.filas * aula.columnas);
+    if (limitarAforo) {
+      let restantes = postulantes;
+      for (const pabellon of resultado) {
+        for (const piso of pabellon.pisos) {
+          for (const aula of piso.aulas) {
+            if (!aula.disponible || !aula.seleccionada) continue;
+            if (restantes <= 0) aula.seleccionada = false;
+            else restantes = Math.max(0, restantes - aula.filas * aula.columnas);
+          }
         }
+        pabellon.seleccionado = pabellon.pisos.some((piso) =>
+          piso.aulas.some((aula) => aula.seleccionada),
+        );
       }
-      pabellon.seleccionado = pabellon.pisos.some((piso) =>
-        piso.aulas.some((aula) => aula.seleccionada),
-      );
     }
     return resultado;
   }
@@ -199,8 +225,45 @@ export class ProcesosService {
 
   async resumen(id: number) {
     const proceso = await this.obtener(id);
-    const pabs = await this.cargarPabellones(id, proceso.postulantes);
-    return { proceso, ...totales(pabs, proceso.postulantes, this.paramsAdmin(proceso)) };
+    const demandas = await this.prisma.programaDemanda.findMany({
+      where: { procesoId: id },
+      select: { programaCodigo: true, cantidad: true },
+    });
+    const usaDemandaProgramas = demandas.length > 0;
+    const [pabs, asignaciones] = await Promise.all([
+      this.cargarPabellones(id, proceso.postulantes, !usaDemandaProgramas),
+      usaDemandaProgramas
+        ? this.prisma.distribucionPrograma.groupBy({
+          by: ['aulaId'],
+          where: { procesoId: id },
+          _sum: { cantidad: true },
+        })
+        : Promise.resolve([]),
+    ]);
+    const postulantesPorArea = { INGENIERIAS: 0, SOCIALES: 0, BIOMEDICAS: 0 };
+    const programaPorCodigo = new Map<string, (typeof PROGRAMAS_ESTUDIO)[number]>(
+      PROGRAMAS_ESTUDIO.map((programa) => [programa.codigo, programa]),
+    );
+    for (const demanda of demandas) {
+      const programa = programaPorCodigo.get(demanda.programaCodigo);
+      if (programa) postulantesPorArea[programa.area] += demanda.cantidad;
+    }
+    const aforoPorAula = usaDemandaProgramas
+      ? new Map(asignaciones.map((item) => [item.aulaId, item._sum.cantidad ?? 0]))
+      : undefined;
+    return {
+      proceso,
+      ...totales(pabs, proceso.postulantes, this.paramsAdmin(proceso), aforoPorAula),
+      demandaProgramasCargada: usaDemandaProgramas,
+      postulantesPorArea: usaDemandaProgramas ? postulantesPorArea : null,
+    };
+  }
+
+  private async exigirSeleccionManual(procesoId: number) {
+    const demandaProgramas = await this.prisma.programaDemanda.count({ where: { procesoId } });
+    if (demandaProgramas > 0) {
+      throw new BadRequestException('La selección de aulas se administra desde Postulantes por programa');
+    }
   }
 
   private async exigirPabellonUsable(pabellonId: number) {
@@ -211,6 +274,7 @@ export class ProcesosService {
   }
 
   async seleccionar(procesoId: number, pabellonId: number, seleccionado: boolean) {
+    await this.exigirSeleccionManual(procesoId);
     const proceso = await this.obtener(procesoId);
     await this.exigirPabellonUsable(pabellonId);
     const aulas = await this.prisma.aula.findMany({
@@ -247,6 +311,7 @@ export class ProcesosService {
   }
 
   async seleccionarAula(procesoId: number, aulaId: number, seleccionado: boolean) {
+    await this.exigirSeleccionManual(procesoId);
     const proceso = await this.obtener(procesoId);
     const aula = await this.prisma.aula.findUnique({
       where: { id: aulaId },
@@ -278,6 +343,7 @@ export class ProcesosService {
   }
 
   async seleccionarTodos(procesoId: number, seleccionado: boolean) {
+    await this.exigirSeleccionManual(procesoId);
     if (seleccionado) return this.autoseleccionar(procesoId);
     await this.obtener(procesoId);
     await this.prisma.procesoAula.deleteMany({ where: { procesoId } });
@@ -286,6 +352,7 @@ export class ProcesosService {
   }
 
   async autoseleccionar(procesoId: number) {
+    await this.exigirSeleccionManual(procesoId);
     const proceso = await this.obtener(procesoId);
     const pabs = await this.cargarPabellones(procesoId, proceso.postulantes);
     const elegidos = new Set<number>();
@@ -340,19 +407,30 @@ export class ProcesosService {
 
   async asignaciones(procesoId: number) {
   const proceso = await this.obtener(procesoId);
-  const [pabs, personas, editados] = await Promise.all([
-    this.cargarPabellones(procesoId, proceso.postulantes),
+  const demandaProgramas = await this.prisma.programaDemanda.count({ where: { procesoId } });
+  const [pabs, personas, editados, coordinaciones] = await Promise.all([
+    this.cargarPabellones(procesoId, proceso.postulantes, demandaProgramas === 0),
     this.prisma.persona.findMany({ where: { activo: true, seleccionado: true, procesoId }, orderBy: [{ ordenSorteo: 'asc' }, { id: 'asc' }] }),
     this.prisma.asignacion.findMany({ where: { procesoId } }),
+    this.prisma.coordinacionGrupo.findMany({ where: { procesoId } }),
   ]);
   const overrides = Object.fromEntries(editados.map((e) => [e.clave, e.nombre]));
+  const coordinacionPorGrupo = new Map(coordinaciones.map((item) => [item.grupoClave, item.pabellonId]));
   const nombreCompleto = (p: { apellidos: string; nombres: string }) => `${p.apellidos}, ${p.nombres}`;
-  const grupos = construirGrupos(
+  const gruposBase = construirGrupos(
     pabs,
     personas.filter((p) => p.tipo === 'TECNICO').map(nombreCompleto),
     personas.filter((p) => p.tipo === 'CONTROLADOR').map(nombreCompleto),
     overrides,
   );
+  const grupos = gruposBase.map((grupo) => {
+    const coordinacionPabellonId = coordinacionPorGrupo.get(grupo.clave) ?? grupo.pabellonId;
+    return {
+      ...grupo,
+      coordinacionPabellonId,
+      coordinacionPabellon: pabs.find((pabellon) => pabellon.id === coordinacionPabellonId)?.nombre ?? grupo.pabellon,
+    };
+  });
   return { grupos, totalRaciones: grupos.reduce((s, g) => s + 1 + g.aulas.length, 0) };
   }
 
@@ -418,5 +496,52 @@ export class ProcesosService {
       });
     }
     return this.asignaciones(procesoId);
+  }
+
+  async actualizarCoordinacionGrupo(procesoId: number, clave: string, pabellonId: number) {
+    const resumen = await this.resumen(procesoId);
+    if (resumen.faltantes > 0) throw new BadRequestException('Completa la selección de aulas antes de asignar personal');
+    const { grupos } = await this.asignaciones(procesoId);
+    if (!grupos.some((grupo) => grupo.clave === clave)) throw new NotFoundException('Grupo de personal no encontrado');
+    const pabellon = await this.prisma.pabellon.findUnique({ where: { id: pabellonId }, select: { id: true } });
+    if (!pabellon) throw new NotFoundException('Pabellón de coordinación no encontrado');
+
+    await this.prisma.coordinacionGrupo.upsert({
+      where: { procesoId_grupoClave: { procesoId, grupoClave: clave } },
+      update: { pabellonId },
+      create: { procesoId, grupoClave: clave, pabellonId },
+    });
+    return this.asignaciones(procesoId);
+  }
+
+  async actualizarCredencialPersonal(
+    procesoId: number,
+    personaId: number,
+    cargo2: string,
+    coordinacionPabellonId: number,
+  ) {
+    const resumen = await this.resumen(procesoId);
+    if (resumen.faltantes > 0) throw new BadRequestException('Completa la selección de aulas antes de asignar personal');
+    const persona = await this.prisma.persona.findFirst({
+      where: { id: personaId, procesoId, activo: true, seleccionado: true },
+      select: { tipo: true },
+    });
+    if (!persona) throw new NotFoundException('Personal seleccionado no encontrado');
+    if (persona.tipo === 'CONTROLADOR' || persona.tipo === 'TECNICO') {
+      throw new BadRequestException('Los cargos de controladores y técnicos se asignan por grupo');
+    }
+
+    const cargo2Limpio = cargo2.trim();
+    if (!cargo2Limpio) throw new BadRequestException('El segundo cargo es obligatorio');
+    const pabellon = await this.prisma.pabellon.findUnique({
+      where: { id: coordinacionPabellonId },
+      select: { id: true },
+    });
+    if (!pabellon) throw new NotFoundException('Pabellón de coordinación no encontrado');
+
+    return this.prisma.persona.update({
+      where: { id: personaId, procesoId },
+      data: { cargo2: cargo2Limpio, coordinacionPabellonId },
+    });
   }
 }

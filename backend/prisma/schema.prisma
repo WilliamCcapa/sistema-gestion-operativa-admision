@@ -25,12 +25,12 @@ enum Interfaz {
 }
 
 model RolPermiso {
-  rol       Rol
-  interfaz  Interfaz
-  ver       Boolean   @default(false)
-  crear     Boolean   @default(false)
-  editar    Boolean   @default(false)
-  borrar    Boolean   @default(false)
+  rol      Rol
+  interfaz Interfaz
+  ver      Boolean  @default(false)
+  crear    Boolean  @default(false)
+  editar   Boolean  @default(false)
+  borrar   Boolean  @default(false)
 
   @@id([rol, interfaz])
 }
@@ -66,33 +66,38 @@ model Usuario {
 }
 
 model Proceso {
-  id                   Int               @id @default(autoincrement())
+  id                   Int                 @id @default(autoincrement())
   nombre               String
-  postulantes          Int               @default(0)
+  postulantes          Int                 @default(0)
   fechaExamen          DateTime?
-  turno                String            @default("MAÑANA")
-  activo               Boolean           @default(false)
-  garret               Int               @default(14)
-  arcos                Int               @default(8)
-  orientadoresExternos Int               @default(12)
-  orientadoresInternos Int               @default(16)
-  detectorFacial       Int               @default(1)
-  imagenTv             Int               @default(3)
-  creadoEn             DateTime          @default(now())
+  turno                String              @default("MAÑANA")
+  activo               Boolean             @default(false)
+  garret               Int                 @default(14)
+  arcos                Int                 @default(8)
+  orientadoresExternos Int                 @default(12)
+  orientadoresInternos Int                 @default(16)
+  detectorFacial       Int                 @default(1)
+  imagenTv             Int                 @default(3)
+  creadoEn             DateTime            @default(now())
   pabellones           ProcesoPabellon[]
   aulas                ProcesoAula[]
+  demandaProgramas     ProgramaDemanda[]
   asignaciones         Asignacion[]
+  coordinacionesGrupo  CoordinacionGrupo[]
   personas             Persona[]
 }
 
 model Pabellon {
-  id       Int               @id @default(autoincrement())
-  codigo   String            @unique
-  nombre   String
-  area     Area
-  puerta   String
-  pisos    Piso[]
-  procesos ProcesoPabellon[]
+  id                  Int                 @id @default(autoincrement())
+  codigo              String              @unique
+  nombre              String
+  area                Area
+  puerta              String
+  pisos               Piso[]
+  procesos            ProcesoPabellon[]
+  personasCoordinadas Persona[]           @relation("PersonaPabellonCoordinacion")
+  coordinacionesGrupo CoordinacionGrupo[]
+  programasDestino    ProgramaDestino[]
 }
 
 model Piso {
@@ -107,14 +112,16 @@ model Piso {
 }
 
 model Aula {
-  id         Int           @id @default(autoincrement())
-  pisoId     Int
-  codigo     String
-  filas      Int
-  columnas   Int
-  disponible Boolean       @default(true)
-  piso       Piso          @relation(fields: [pisoId], references: [id], onDelete: Cascade)
-  procesos   ProcesoAula[]
+  id                        Int                    @id @default(autoincrement())
+  pisoId                    Int
+  codigo                    String
+  filas                     Int
+  columnas                  Int
+  disponible                Boolean                @default(true)
+  asistentesAdministrativos Int                    @default(0)
+  piso                      Piso                   @relation(fields: [pisoId], references: [id], onDelete: Cascade)
+  procesos                  ProcesoAula[]
+  distribucionesPrograma    DistribucionPrograma[]
 
   @@unique([pisoId, codigo])
 }
@@ -127,6 +134,39 @@ model ProcesoAula {
   aula         Aula    @relation(fields: [aulaId], references: [id], onDelete: Cascade)
 
   @@id([procesoId, aulaId])
+}
+
+model ProgramaDemanda {
+  procesoId      Int
+  programaCodigo String
+  cantidad       Int
+  proceso        Proceso                @relation(fields: [procesoId], references: [id], onDelete: Cascade)
+  destinos       ProgramaDestino[]
+  distribuciones DistribucionPrograma[]
+
+  @@id([procesoId, programaCodigo])
+}
+
+model ProgramaDestino {
+  procesoId      Int
+  programaCodigo String
+  pabellonId     Int
+  orden          Int
+  demanda        ProgramaDemanda @relation(fields: [procesoId, programaCodigo], references: [procesoId, programaCodigo], onDelete: Cascade)
+  pabellon       Pabellon        @relation(fields: [pabellonId], references: [id], onDelete: Cascade)
+
+  @@id([procesoId, programaCodigo, pabellonId])
+}
+
+model DistribucionPrograma {
+  procesoId      Int
+  programaCodigo String
+  aulaId         Int
+  cantidad       Int
+  demanda        ProgramaDemanda @relation(fields: [procesoId, programaCodigo], references: [procesoId, programaCodigo], onDelete: Cascade)
+  aula           Aula            @relation(fields: [aulaId], references: [id], onDelete: Cascade)
+
+  @@id([procesoId, programaCodigo, aulaId])
 }
 
 // Selección de pabellones y ajuste de técnicos, por proceso
@@ -143,20 +183,34 @@ model ProcesoPabellon {
 
 // Banco de candidatos y resultados sorteados, aislados por proceso
 model Persona {
-  id           Int         @id @default(autoincrement())
-  procesoId    Int
-  nombres      String
-  apellidos    String
-  dni          String
-  correo       String?
-  celular      String?
-  tipo         TipoPersona
-  activo       Boolean     @default(true)
-  seleccionado Boolean     @default(false)
-  ordenSorteo  Int?
-  proceso      Proceso     @relation(fields: [procesoId], references: [id], onDelete: Cascade)
+  id                     Int         @id @default(autoincrement())
+  procesoId              Int
+  nombres                String
+  apellidos              String
+  dni                    String
+  correo                 String?
+  celular                String?
+  cargo2                 String?
+  coordinacionPabellonId Int?
+  tipo                   TipoPersona
+  activo                 Boolean     @default(true)
+  seleccionado           Boolean     @default(false)
+  ordenSorteo            Int?
+  proceso                Proceso     @relation(fields: [procesoId], references: [id], onDelete: Cascade)
+  coordinacionPabellon   Pabellon?   @relation("PersonaPabellonCoordinacion", fields: [coordinacionPabellonId], references: [id], onDelete: SetNull)
 
   @@unique([procesoId, dni, tipo])
+  @@index([coordinacionPabellonId])
+}
+
+model CoordinacionGrupo {
+  procesoId  Int
+  grupoClave String
+  pabellonId Int
+  proceso    Proceso  @relation(fields: [procesoId], references: [id], onDelete: Cascade)
+  pabellon   Pabellon @relation(fields: [pabellonId], references: [id], onDelete: Cascade)
+
+  @@id([procesoId, grupoClave])
 }
 
 // Nombres editados a mano para cada grupo técnico / aula

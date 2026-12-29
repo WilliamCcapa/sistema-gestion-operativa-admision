@@ -7,7 +7,15 @@
  */
 export type AreaT = 'INGENIERIAS' | 'SOCIALES' | 'BIOMEDICAS';
 
-export interface AulaD { id: number; codigo: string; filas: number; columnas: number; disponible: boolean; seleccionada?: boolean }
+export interface AulaD {
+  id: number;
+  codigo: string;
+  filas: number;
+  columnas: number;
+  disponible: boolean;
+  seleccionada?: boolean;
+  asistentesAdministrativos?: number;
+}
 export interface PisoD { numero: number; nombre: string; aulas: AulaD[] }
 export interface PabellonD {
   id: number;
@@ -82,6 +90,7 @@ export function resumenPabellones(pabs: PabellonD[]) {
       controladores: activo ? m.aulasDisponibles : 0,
       tecnicos,
       guarderos: tecnicos,
+      asistentesAdministrativos: 0,
       aulas: m.todasAulas.map((a) => ({
         ...a,
         seleccionada: a.seleccionada ?? p.seleccionado,
@@ -92,9 +101,15 @@ export function resumenPabellones(pabs: PabellonD[]) {
   });
 }
 
-export function totales(pabs: PabellonD[], postulantes: number, admin: ParamsAdmin) {
+export function totales(
+  pabs: PabellonD[],
+  postulantes: number,
+  admin: ParamsAdmin,
+  aforoPorAula?: ReadonlyMap<number, number>,
+) {
   const filas = resumenPabellones(pabs);
   let aforoIng = 0, aforoSoc = 0, aforoSel = 0, sobrantes = 0, aulasSel = 0, ctrl = 0, tec = 0;
+  let asistentesAdministrativos = 0;
   let restantes = postulantes;
   for (const f of filas) {
     let aulasActivas = 0;
@@ -102,21 +117,28 @@ export function totales(pabs: PabellonD[], postulantes: number, admin: ParamsAdm
       if (!a.disponible) return { ...a, aforoAsignado: 0, aforoLibre: 0 };
       if (f.area === 'INGENIERIAS') aforoIng += a.aforo;
       if (f.area === 'SOCIALES') aforoSoc += a.aforo;
-      if (!a.seleccionada) return { ...a, aforoAsignado: 0, aforoLibre: 0 };
+      if (!aforoPorAula && !a.seleccionada) return { ...a, aforoAsignado: 0, aforoLibre: 0 };
 
-      const aforoAsignado = Math.min(a.aforo, restantes);
-      restantes -= aforoAsignado;
+      const aforoAsignado = aforoPorAula
+        ? aforoPorAula.get(a.id) ?? 0
+        : Math.min(a.aforo, restantes);
+      if (!aforoPorAula) restantes -= aforoAsignado;
       const aforoLibre = a.aforo - aforoAsignado;
       if (aforoAsignado > 0) {
         aulasActivas++;
         aulasSel++;
         aforoSel += aforoAsignado;
         sobrantes += aforoLibre;
+        asistentesAdministrativos += a.asistentesAdministrativos ?? 0;
       }
       return { ...a, aforoAsignado, aforoLibre };
     });
     f.aforo = f.aulas.reduce((s, aula) => s + aula.aforoAsignado, 0);
     f.controladores = aulasActivas;
+    f.asistentesAdministrativos = f.aulas.reduce(
+      (total, aula) => total + (aula.aforoAsignado > 0 ? aula.asistentesAdministrativos ?? 0 : 0),
+      0,
+    );
     f.seleccionado = aulasActivas > 0;
     const pabellon = pabs.find((p) => p.id === f.id);
     f.tecnicos = pabellon ? tecnicosPara(pabellon, aulasActivas) : 0;
@@ -139,9 +161,10 @@ export function totales(pabs: PabellonD[], postulantes: number, admin: ParamsAdm
     totalControladores: ctrl,
     totalTecnicos: tec,
     totalGuarderos: tec,
+    totalAsistentesAdministrativos: asistentesAdministrativos,
     totalAdministrativos: administrativos,
     imagenTv: admin.imagenTv,
-    granTotalPersonal: ctrl + tec + tec + administrativos + admin.imagenTv,
+    granTotalPersonal: ctrl + tec + tec + administrativos + asistentesAdministrativos + admin.imagenTv,
     pabellones: filas,
   };
 }
@@ -170,6 +193,8 @@ export interface GrupoTecnico {
   numero: number;
   pabellonId: number;
   pabellon: string;
+  coordinacionPabellonId: number;
+  coordinacionPabellon: string;
   area: AreaT;
   puerta: string;
   tecnico: string;
@@ -210,6 +235,8 @@ export function construirGrupos(
         numero: tIdx,
         pabellonId: p.id,
         pabellon: p.nombre,
+        coordinacionPabellonId: p.id,
+        coordinacionPabellon: p.nombre,
         area: p.area,
         puerta: p.puerta,
         tecnico,

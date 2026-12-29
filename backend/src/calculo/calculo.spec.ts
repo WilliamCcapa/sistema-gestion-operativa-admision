@@ -42,6 +42,31 @@ describe('cálculo de aforo y personal', () => {
     expect(totales(pabs, 100, admin).sobrantes).toBe(20);
   });
 
+  it('suma asistentes administrativos solo de aulas con postulantes y los incluye en el total general', () => {
+    const p = pab(1, 'SOC-01', 'SOCIALES', 3);
+    p.pisos[0].aulas[0].asistentesAdministrativos = 2;
+    p.pisos[0].aulas[1].asistentesAdministrativos = 3;
+    p.pisos[0].aulas[2].asistentesAdministrativos = 4;
+
+    const t = totales([p], 40, admin);
+
+    expect(t.totalAsistentesAdministrativos).toBe(5);
+    expect(t.pabellones[0].asistentesAdministrativos).toBe(5);
+    expect(t.granTotalPersonal).toBe(63);
+  });
+
+  it('suma asistentes administrativos únicamente en aulas ocupadas en distribución por programa', () => {
+    const p = pab(1, 'SOC-01', 'SOCIALES', 3);
+    p.pisos[0].aulas[0].asistentesAdministrativos = 2;
+    p.pisos[0].aulas[1].asistentesAdministrativos = 3;
+    p.pisos[0].aulas[2].asistentesAdministrativos = 4;
+
+    const t = totales([p], 30, admin, new Map([[p.pisos[0].aulas[1].id, 30]]));
+
+    expect(t.totalAsistentesAdministrativos).toBe(3);
+    expect(t.pabellones[0].asistentesAdministrativos).toBe(3);
+  });
+
   it('permite usar parcialmente la última aula para llegar exacto a la meta', () => {
     const t = totales([pab(1, 'ING-01', 'INGENIERIAS', 1)], 21, admin);
     expect(t.aforoSeleccionado).toBe(21);
@@ -66,6 +91,8 @@ describe('cálculo de aforo y personal', () => {
     const g = construirGrupos(pabs, ['T1', 'T2', 'T3', 'T4'], ['C1', 'C2'], { 'TEC|ING-01|2': 'Nombre editado' });
     expect(g.map((x) => x.aulas.length)).toEqual([5, 5, 4, 4]);
     expect(g[1].tecnico).toBe('Nombre editado');
+    expect(g.map((x) => x.coordinacionPabellonId)).toEqual([1, 1, 1, 1]);
+    expect(g.map((x) => x.coordinacionPabellon)).toEqual(['Pab ING-01', 'Pab ING-01', 'Pab ING-01', 'Pab ING-01']);
     expect(g[0].aulas[0].controlador).toBe('C1');
     expect(g.flatMap((x) => x.aulas).length).toBe(18);
   });
