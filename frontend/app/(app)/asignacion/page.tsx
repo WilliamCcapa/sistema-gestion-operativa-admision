@@ -2,10 +2,10 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { ChevronDown, DoorOpen, Download, FileText, Printer, UserRoundCheck } from 'lucide-react';
+import { ChevronDown, DoorOpen, Download, FileText, Printer, Save, UserRoundCheck } from 'lucide-react';
 import { useAforo } from '@/context/AforoContext';
 import { api, ApiError } from '@/lib/api';
-import { AREA_LABEL, type PersonaT, type TipoPersonal } from '@/lib/types';
+import { AREA_LABEL, type GrupoTecnico, type PabellonT, type PersonaT, type TipoPersonal } from '@/lib/types';
 import { useToast } from '@/context/ToastContext';
 
 const CARGO_POR_TIPO: Partial<Record<TipoPersonal, string>> = {
@@ -59,14 +59,145 @@ interface Credencial {
   turno: string;
 }
 
-// Campos opcionales que puede traer la persona sorteada (si el backend los envía se usan, si no hay respaldo).
+// Datos adicionales de credencial para el personal sorteado.
 type PersonaExtra = PersonaT & {
   dni?: string;
   area?: string;
   cargo1?: string;
-  cargo2?: string;
-  coordinacion?: string;
 };
+
+type OpcionPabellon = Pick<PabellonT, 'id' | 'nombre'>;
+
+function EditorCredencialAdministrativo({
+  persona,
+  procesoId,
+  pabellones,
+  puedeEditar,
+  onGuardado,
+}: {
+  persona: PersonaT;
+  procesoId: number;
+  pabellones: OpcionPabellon[];
+  puedeEditar: boolean;
+  onGuardado: (personaId: number, cargo2: string, coordinacionPabellonId: number) => void;
+}) {
+  const toast = useToast();
+  const [cargo2, setCargo2] = useState(persona.cargo2 ?? '');
+  const [pabellonId, setPabellonId] = useState(persona.coordinacionPabellonId?.toString() ?? '');
+  const [guardando, setGuardando] = useState(false);
+  const cargoActual = CARGO_POR_TIPO[persona.tipo] ?? persona.tipo;
+  const sinCambios = cargo2.trim() === (persona.cargo2 ?? '') && Number(pabellonId) === persona.coordinacionPabellonId;
+
+  async function guardar(e: React.FormEvent) {
+    e.preventDefault();
+    const cargoLimpio = cargo2.trim().replace(/\s+/g, ' ');
+    const coordinacionId = Number(pabellonId);
+    if (cargoLimpio.length < 2 || !Number.isInteger(coordinacionId) || coordinacionId < 1) {
+      toast('Completa los datos', 'Asigna el segundo cargo y un pabellón de coordinación.', true);
+      return;
+    }
+    setGuardando(true);
+    try {
+      await api(`/procesos/${procesoId}/personal/${persona.id}/credencial`, {
+        method: 'PUT',
+        body: JSON.stringify({ cargo2: cargoLimpio, coordinacionPabellonId: coordinacionId }),
+      });
+      onGuardado(persona.id, cargoLimpio, coordinacionId);
+      toast('Credencial actualizada', `${persona.apellidos}, ${persona.nombres}`);
+    } catch (error) {
+      toast('No se pudo actualizar la credencial', error instanceof Error ? error.message : 'Error inesperado', true);
+    } finally {
+      setGuardando(false);
+    }
+  }
+
+  return (
+    <form onSubmit={guardar} className="grid gap-2 rounded-lg border border-slate-200 bg-slate-50 p-3 sm:grid-cols-[minmax(130px,1fr)_minmax(140px,1fr)_minmax(180px,1.3fr)_auto] sm:items-end">
+      <div className="min-w-0">
+        <p className="truncate text-[11px] font-bold text-slate-800">{persona.apellidos}, {persona.nombres}</p>
+        <p className="mt-0.5 text-[10px] text-slate-500">Cargo 1: {cargoActual}</p>
+      </div>
+      <label className="text-[10px] font-semibold text-slate-600">
+        Segundo cargo
+        <input required minLength={2} maxLength={120} value={cargo2} onChange={(e) => setCargo2(e.target.value)} disabled={!puedeEditar || guardando}
+          className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs font-normal disabled:bg-slate-100" />
+      </label>
+      <label className="text-[10px] font-semibold text-slate-600">
+        Pabellón de coordinación
+        <select required value={pabellonId} onChange={(e) => setPabellonId(e.target.value)} disabled={!puedeEditar || guardando}
+          className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs font-normal disabled:bg-slate-100">
+          <option value="">Selecciona un pabellón</option>
+          {pabellones.map((pabellon) => <option key={pabellon.id} value={pabellon.id}>{pabellon.nombre}</option>)}
+        </select>
+      </label>
+      {puedeEditar && (
+        <button type="submit" disabled={guardando || sinCambios} className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-unsa-guinda px-3 py-2 text-xs font-bold text-white disabled:cursor-not-allowed disabled:opacity-40">
+          <Save className="h-3.5 w-3.5" /> {guardando ? 'Guardando…' : 'Guardar'}
+        </button>
+      )}
+    </form>
+  );
+}
+
+function EditorCoordinacionGrupo({
+  grupo,
+  procesoId,
+  pabellones,
+  puedeEditar,
+  refrescarAsignaciones,
+}: {
+  grupo: GrupoTecnico;
+  procesoId: number;
+  pabellones: OpcionPabellon[];
+  puedeEditar: boolean;
+  refrescarAsignaciones: () => Promise<void>;
+}) {
+  const toast = useToast();
+  const [pabellonId, setPabellonId] = useState(String(grupo.coordinacionPabellonId));
+  const [guardando, setGuardando] = useState(false);
+
+  useEffect(() => { setPabellonId(String(grupo.coordinacionPabellonId)); }, [grupo.coordinacionPabellonId]);
+
+  async function guardar() {
+    const coordinacionId = Number(pabellonId);
+    if (!Number.isInteger(coordinacionId) || coordinacionId < 1) return;
+    setGuardando(true);
+    try {
+      await api(`/procesos/${procesoId}/asignaciones/coordinacion`, {
+        method: 'PUT',
+        body: JSON.stringify({ clave: grupo.clave, pabellonId: coordinacionId }),
+      });
+      await refrescarAsignaciones();
+      toast('Coordinación actualizada', `Técnico #${grupo.numero} · ${grupo.pabellon}`);
+    } catch (error) {
+      toast('No se pudo actualizar la coordinación', error instanceof Error ? error.message : 'Error inesperado', true);
+    } finally {
+      setGuardando(false);
+    }
+  }
+
+  return (
+    <div className="grid gap-2 rounded-lg border border-slate-200 bg-slate-50 p-3 sm:grid-cols-[minmax(140px,1fr)_minmax(180px,1fr)_auto] sm:items-end">
+      <div className="min-w-0">
+        <p className="truncate text-[11px] font-bold text-slate-800">Técnico #{grupo.numero} · {grupo.pabellon}</p>
+        <p className="mt-0.5 text-[10px] text-slate-500">{grupo.aulas.length} aulas · {grupo.area === 'INGENIERIAS' ? 'Ingenierías' : 'Sociales'}</p>
+      </div>
+      <label className="text-[10px] font-semibold text-slate-600">
+        Pabellón de coordinación del grupo
+        <select value={pabellonId} onChange={(e) => setPabellonId(e.target.value)} disabled={!puedeEditar || guardando}
+          className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs font-normal disabled:bg-slate-100">
+          {pabellones.map((pabellon) => <option key={pabellon.id} value={pabellon.id}>{pabellon.nombre}</option>)}
+        </select>
+      </label>
+      {puedeEditar && (
+        <button type="button" onClick={guardar} disabled={guardando || Number(pabellonId) === grupo.coordinacionPabellonId}
+          className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-unsa-guinda px-3 py-2 text-xs font-bold text-white disabled:cursor-not-allowed disabled:opacity-40">
+          <Save className="h-3.5 w-3.5" /> {guardando ? 'Guardando…' : 'Guardar'}
+        </button>
+      )}
+    </div>
+  );
+}
 
 function nombreAsignado(nombre: string) {
   return Boolean(nombre.trim()) && !/pendiente de sorteo/i.test(nombre);
@@ -267,7 +398,7 @@ const ESTILO_CREDENCIALES = `
 }`;
 
 export default function Asignacion() {
-  const { grupos, renombrar, puede, d, proceso } = useAforo();
+  const { grupos, renombrar, puede, d, proceso, pabellones, refrescarAsignaciones } = useAforo();
   const toast = useToast();
   const [personalSorteado, setPersonalSorteado] = useState<PersonaT[]>([]);
   const [cargandoPersonal, setCargandoPersonal] = useState(true);
@@ -313,6 +444,10 @@ export default function Asignacion() {
   const fechaCredencial = formatearFechaExamen(proceso?.fechaExamen);
   const turnoProceso = proceso?.turno?.trim().toUpperCase();
   const turnoCredencial = turnoProceso === 'TARDE' ? 'MAÑANA Y TARDE' : turnoProceso || 'MAÑANA';
+  const personalAdministrativo = (personalSorteado as PersonaExtra[])
+    .filter((persona) => persona.seleccionado && persona.tipo !== 'CONTROLADOR' && persona.tipo !== 'TECNICO');
+  const nombrePabellon = (id: number | null | undefined) =>
+    pabellones.find((pabellon) => pabellon.id === id)?.nombre ?? 'PABELLÓN DE COORDINACIÓN PENDIENTE';
 
   const credencialesAsignadas: Credencial[] = grupos.flatMap((grupo) => {
     const asignadas: Credencial[] = [];
@@ -339,7 +474,7 @@ export default function Asignacion() {
         cargo2Label: 'AULAS',
         cargo2Valor: `${grupo.aulas.length} AULAS A CARGO`,
         ingreso: obtenerIngresoPorArea(areaTexto),
-        coordinacion: grupo.pabellon,
+        coordinacion: grupo.coordinacionPabellon,
         ciclo: cicloCredencial,
         fecha: fechaCredencial,
         turno: turnoCredencial,
@@ -360,7 +495,7 @@ export default function Asignacion() {
           cargo2Label: 'AULA',
           cargo2Valor: `${aula.codigo} · ${aula.pisoNombre}`,
           ingreso: obtenerIngresoPorArea(areaTexto),
-          coordinacion: grupo.pabellon,
+          coordinacion: grupo.coordinacionPabellon,
           ciclo: cicloCredencial,
           fecha: fechaCredencial,
           turno: turnoCredencial,
@@ -370,8 +505,7 @@ export default function Asignacion() {
     return asignadas;
   });
 
-  const credencialesAdicionales: Credencial[] = (personalSorteado as PersonaExtra[])
-    .filter((persona) => persona.seleccionado && persona.tipo !== 'CONTROLADOR' && persona.tipo !== 'TECNICO')
+  const credencialesAdicionales: Credencial[] = personalAdministrativo
     .map((persona) => {
       const cargoTexto = CARGO_POR_TIPO[persona.tipo] ?? persona.tipo;
       const areaRaw = persona.area ?? 'INGENIERIAS';
@@ -387,9 +521,9 @@ export default function Asignacion() {
         cargo1Label: 'CARGO 1',
         cargo1Valor: persona.cargo1 ?? cargoTexto,
         cargo2Label: 'CARGO 2',
-        cargo2Valor: persona.cargo2 ?? persona.cargo1 ?? cargoTexto,
+        cargo2Valor: persona.cargo2?.trim() || 'SEGUNDO CARGO PENDIENTE',
         ingreso: obtenerIngresoPorArea(areaTexto),
-        coordinacion: persona.coordinacion ?? 'COORDINACIÓN GENERAL',
+        coordinacion: nombrePabellon(persona.coordinacionPabellonId),
         ciclo: cicloCredencial,
         fecha: fechaCredencial,
         turno: turnoCredencial,
@@ -715,6 +849,52 @@ export default function Asignacion() {
                   <Printer className="w-4 h-4" />Imprimir / Guardar PDF
                 </button>
               </div>
+            </div>
+            <div className="grid gap-5 border-b border-slate-100 p-5 xl:grid-cols-2">
+              <section className="min-w-0">
+                <h4 className="text-xs font-bold text-slate-900">Pabellón de coordinación por grupo</h4>
+                <p className="mb-3 mt-1 text-[10px] text-slate-500">Se mostrará en las credenciales del técnico y de sus controladores.</p>
+                {grupos.length === 0 ? (
+                  <p className="rounded-lg border border-dashed border-slate-300 p-4 text-center text-xs text-slate-500">No hay grupos para coordinar.</p>
+                ) : (
+                  <div className="max-h-[28rem] space-y-2 overflow-y-auto pr-1">
+                    {grupos.map((grupo) => (
+                      <EditorCoordinacionGrupo
+                        key={grupo.clave}
+                        grupo={grupo}
+                        procesoId={proceso!.id}
+                        pabellones={pabellones}
+                        puedeEditar={puedeEditar}
+                        refrescarAsignaciones={refrescarAsignaciones}
+                      />
+                    ))}
+                  </div>
+                )}
+              </section>
+              <section className="min-w-0">
+                <h4 className="text-xs font-bold text-slate-900">Cargos y coordinación del personal administrativo</h4>
+                <p className="mb-3 mt-1 text-[10px] text-slate-500">Asigna el segundo cargo y el pabellón de coordinación para cada persona sorteada.</p>
+                {personalAdministrativo.length === 0 ? (
+                  <p className="rounded-lg border border-dashed border-slate-300 p-4 text-center text-xs text-slate-500">No hay personal administrativo sorteado en este proceso.</p>
+                ) : (
+                  <div className="max-h-[28rem] space-y-2 overflow-y-auto pr-1">
+                    {personalAdministrativo.map((persona) => (
+                      <EditorCredencialAdministrativo
+                        key={persona.id}
+                        persona={persona}
+                        procesoId={proceso!.id}
+                        pabellones={pabellones}
+                        puedeEditar={puedeEditar}
+                        onGuardado={(personaId, cargo2, coordinacionPabellonId) => {
+                          setPersonalSorteado((actuales) => actuales.map((item) => item.id === personaId
+                            ? { ...item, cargo2, coordinacionPabellonId }
+                            : item));
+                        }}
+                      />
+                    ))}
+                  </div>
+                )}
+              </section>
             </div>
             {errorPersonal && (
               <div className="px-5 py-3 bg-rose-50 border-b border-rose-100 flex flex-wrap items-center justify-between gap-2">

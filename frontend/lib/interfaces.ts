@@ -14,3 +14,5 @@ export type Interfaz = (typeof INTERFACES)[number]['key'];
 export const INTERFAZ_POR_RUTA: Record<string, Interfaz> = Object.fromEntries(
   INTERFACES.map(({ key, href }) => [href, key]),
 ) as Record<string, Interfaz>;
+INTERFAZ_POR_RUTA['/personal-registrado'] = 'PERSONAS';
+INTERFAZ_POR_RUTA['/postulantes'] = 'SELECCION';

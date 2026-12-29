@@ -7,6 +7,7 @@ import { fmt } from '@/lib/api';
 export default function Dashboard() {
   const { resumen, proceso, d, puede } = useAforo();
   const r = resumen!;
+  const postulantesPorArea = r.postulantesPorArea;
   const accesoDirecto: Record<string, boolean> = {
     '/infraestructura': puede('INFRAESTRUCTURA', 'ver'),
     '/seleccion': puede('SELECCION', 'ver'),
@@ -41,8 +42,34 @@ export default function Dashboard() {
         <Kpi titulo="Postulantes vs Seleccionado" Icon={Users} tono="bg-amber-50 text-amber-700" valor={`${fmt(d.postulantes)} / ${fmt(d.aforoSeleccionado)}`} valorClase="text-unsa-guinda"
           nota={d.faltantes > 0 ? `Faltan ubicar ${fmt(d.faltantes)} postulantes` : `100% cubiertos (+${fmt(d.sobrantes)} holgura)`} notaClase={d.faltantes > 0 ? 'text-rose-600 font-bold' : 'text-emerald-600 font-semibold'} />
         <Kpi titulo="Controladores y Técnicos" Icon={UserCheck} tono="bg-blue-50 text-blue-700" valor={`${r.totalControladores} / ${r.totalTecnicos}`} nota="1 ctrl/aula • ~1 técnico cada 5 aulas" />
-        <Kpi titulo="Total Personal + Refrigerios" Icon={Coffee} tono="bg-emerald-50 text-emerald-700" valor={`${d.granTotalPersonal} pers.`} valorClase="text-emerald-700" nota={`${r.totalGuarderos} guarderos • ${d.totalAdministrativos} admin • ${proceso?.detectorFacial ?? 0} facial • ${proceso?.imagenTv ?? 0} TV`} />
+        <Kpi titulo="Total Personal + Refrigerios" Icon={Coffee} tono="bg-emerald-50 text-emerald-700" valor={`${d.granTotalPersonal} pers.`} valorClase="text-emerald-700" nota={`${r.totalGuarderos} guarderos • ${r.totalAsistentesAdministrativos} asistentes administrativos • ${d.totalAdministrativos} apoyo admin • ${proceso?.imagenTv ?? 0} TV`} />
       </div>
+
+      <section className="space-y-3">
+        <div>
+          <h3 className="text-sm font-bold text-slate-900">Postulantes por área de estudio</h3>
+          <p className="text-xs text-slate-500">Total de postulantes inscritos en los programas de cada área.</p>
+        </div>
+        {r.demandaProgramasCargada && postulantesPorArea ? (
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            {([
+              ['INGENIERIAS', 'Ingenierías', 'bg-blue-50 text-blue-800'],
+              ['BIOMEDICAS', 'Biomédicas', 'bg-violet-50 text-violet-800'],
+              ['SOCIALES', 'Sociales', 'bg-rose-50 text-unsa-guinda'],
+            ] as const).map(([area, nombre, tono]) => (
+              <div key={area} className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs">
+                <span className={`inline-flex rounded-lg px-2.5 py-1 text-xs font-bold ${tono}`}>{nombre}</span>
+                <p className="mt-3 text-2xl font-extrabold text-slate-900">{fmt(postulantesPorArea[area])}</p>
+                <p className="text-[11px] text-slate-500">postulantes</p>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <p role="status" className="rounded-xl border border-dashed border-slate-300 bg-white p-4 text-xs text-slate-600">
+            Carga el desglose de postulantes por programa para ver estos totales.
+          </p>
+        )}
+      </section>
 
       <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
         <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-2xs space-y-3">

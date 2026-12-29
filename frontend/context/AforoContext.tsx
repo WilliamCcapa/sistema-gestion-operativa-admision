@@ -13,6 +13,7 @@ export interface Derivado {
   faltantes: number;
   sobrantes: number;
   totalAdministrativos: number;
+  asistentesAdministrativos: number;
   granTotalPersonal: number;
   cobertura: number;
 }
@@ -36,6 +37,7 @@ interface AforoCtx {
   eliminarProceso: (id: number) => Promise<boolean>;
   sortearPersonal: (tipo: TipoPersonal, personaIds: number[]) => Promise<boolean>;
   refrescarAsignaciones: () => Promise<void>;
+  refrescarDatos: () => Promise<void>;
   togglePab: (id: number, valor: boolean) => Promise<void>;
   toggleAula: (id: number, valor: boolean) => Promise<void>;
   seleccionarTodos: (valor: boolean) => Promise<void>;
@@ -248,7 +250,8 @@ export function AforoProvider({ children }: { children: React.ReactNode }) {
       faltantes: Math.max(0, postulantes - aforoSeleccionado),
       sobrantes: resumen?.sobrantes ?? 0,
       totalAdministrativos,
-      granTotalPersonal: (resumen?.totalControladores ?? 0) + (resumen?.totalTecnicos ?? 0) + (resumen?.totalGuarderos ?? 0) + totalAdministrativos + (proceso?.imagenTv ?? 0),
+      asistentesAdministrativos: resumen?.totalAsistentesAdministrativos ?? 0,
+      granTotalPersonal: (resumen?.totalControladores ?? 0) + (resumen?.totalTecnicos ?? 0) + (resumen?.totalGuarderos ?? 0) + totalAdministrativos + (resumen?.totalAsistentesAdministrativos ?? 0) + (proceso?.imagenTv ?? 0),
       cobertura: postulantes > 0 ? Math.min(100, Math.round((aforoSeleccionado / postulantes) * 100)) : 100,
     };
     const puede = (interfaz: Interfaz, accion: AccionPermiso) =>
@@ -261,6 +264,7 @@ export function AforoProvider({ children }: { children: React.ReactNode }) {
       grupos: asig.grupos, totalRaciones: asig.totalRaciones, d,
       editarProceso, cambiarProceso, crearProceso,
       actualizarProceso, eliminarProceso, sortearPersonal, refrescarAsignaciones,
+      refrescarDatos: refrescar,
       togglePab: (id, v) => mutar(() => post(`/procesos/${procesoId}/pabellones/${id}/seleccion`, { seleccionado: v }, 'PUT')),
       toggleAula: (id, v) => mutar(() => post(`/procesos/${procesoId}/aulas/${id}/seleccion`, { seleccionado: v }, 'PUT')),
       seleccionarTodos: (v) => mutar(() => post(`/procesos/${procesoId}/seleccion/todos`, { seleccionado: v })),

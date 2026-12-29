@@ -80,6 +80,7 @@ export default function Personal() {
     { titulo: 'Aulas habilitadas', valor: r.aulasSeleccionadas, icon: DoorOpen, color: 'text-unsa-guinda', fondo: 'bg-rose-50' },
     { titulo: 'Controladores', valor: r.totalControladores, icon: UserRoundCheck, color: 'text-blue-700', fondo: 'bg-blue-50' },
     { titulo: 'Técnicos + guarderos', valor: `${r.totalTecnicos} + ${r.totalGuarderos}`, icon: Users, color: 'text-emerald-700', fondo: 'bg-emerald-50' },
+    { titulo: 'Asistentes administrativos', valor: r.totalAsistentesAdministrativos, icon: Users, color: 'text-violet-700', fondo: 'bg-violet-50' },
     { titulo: 'Personal total', valor: d.granTotalPersonal, icon: Users, color: 'text-amber-700', fondo: 'bg-amber-50' },
   ] as const;
 
@@ -135,7 +136,7 @@ export default function Personal() {
             onClick={() => setVista('complementario')}
             className={`px-4 py-3.5 text-xs font-bold border-b-2 whitespace-nowrap transition-colors ${vista === 'complementario' ? 'border-unsa-guinda text-unsa-guinda' : 'border-transparent text-slate-500 hover:text-slate-800'}`}
           >
-            Personal administrativo <span className="ml-1.5 text-[10px] opacity-70">{d.totalAdministrativos + p.imagenTv} personas</span>
+            Personal administrativo <span className="ml-1.5 text-[10px] opacity-70">{d.totalAdministrativos + r.totalAsistentesAdministrativos + p.imagenTv} personas</span>
           </button>
         </div>
 
@@ -210,6 +211,7 @@ export default function Personal() {
                       <th className="py-3 px-3 text-center">Controladores</th>
                       <th className="py-3 px-3 text-center">Técnicos</th>
                       <th className="py-3 px-5 text-center">Guarderos</th>
+                      <th className="py-3 px-5 text-center">Asistentes administrativos</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
@@ -243,6 +245,7 @@ export default function Personal() {
                           </div>
                         </td>
                         <td className="py-3 px-5 text-center font-extrabold text-emerald-700">{x.guarderos}</td>
+                        <td className="py-3 px-5 text-center font-extrabold text-violet-700">{x.asistentesAdministrativos}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -297,6 +300,13 @@ export default function Personal() {
                 <div className="flex items-center gap-3">
                   <div className="w-10 h-10 rounded-xl bg-white border border-amber-200 text-amber-700 flex items-center justify-center">
                     <Camera className="w-5 h-5" />
+                  </div>
+                  <div className="xl:col-span-2 rounded-xl border border-violet-200 bg-violet-50/60 p-4 flex items-center justify-between gap-4">
+                    <div>
+                      <h4 className="text-xs font-bold text-violet-950">Asistentes administrativos en aulas habilitadas</h4>
+                      <p className="text-[10px] text-violet-800 mt-0.5">Suma el personal registrado para las aulas con postulantes asignados.</p>
+                    </div>
+                    <strong className="text-xl text-violet-900">{r.totalAsistentesAdministrativos}</strong>
                   </div>
                   <div>
                     <h4 className="text-xs font-bold text-amber-950">Imagen institucional y UNSA TV</h4>
