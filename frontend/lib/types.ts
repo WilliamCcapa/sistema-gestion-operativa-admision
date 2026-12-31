@@ -171,3 +171,9 @@ export interface PersonaT {
 }
 
 export const AREA_LABEL: Record<Area, string> = { INGENIERIAS: 'Ingenierías', SOCIALES: 'Sociales', BIOMEDICAS: 'Biomédicas' };
+
+export interface ProgramaEstudioT {
+  codigo: string;
+  nombre: string;
+  area: Area;
+}

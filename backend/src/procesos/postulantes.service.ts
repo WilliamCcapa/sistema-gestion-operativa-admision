@@ -10,8 +10,34 @@ type DestinoPersistido = { procesoId: number; programaCodigo: string; pabellonId
 export class PostulantesService {
   constructor(private prisma: PrismaService, private procesos: ProcesosService) {}
 
+  async catalogo() {
+    const guardados = await this.prisma.programaEstudio.findMany({ orderBy: { codigo: 'asc' } });
+    if (guardados.length === 0) {
+      await this.prisma.programaEstudio.createMany({
+        data: PROGRAMAS_ESTUDIO.map((programa) => ({
+          codigo: programa.codigo,
+          nombre: programa.nombre,
+          area: programa.area,
+        })),
+      });
+      return this.prisma.programaEstudio.findMany({ orderBy: { codigo: 'asc' } });
+    }
+    return guardados;
+  }
+
+  async actualizarCatalogo(codigo: string, nombre: string, area: 'INGENIERIAS' | 'SOCIALES' | 'BIOMEDICAS') {
+    const actual = await this.prisma.programaEstudio.findUnique({ where: { codigo } });
+    if (!actual) throw new NotFoundException('Programa no encontrado');
+    if (!nombre.trim()) throw new BadRequestException('El nombre del programa es obligatorio');
+    return this.prisma.programaEstudio.update({
+      where: { codigo },
+      data: { nombre: nombre.trim(), area },
+    });
+  }
+
   async listar(procesoId: number) {
     const proceso = await this.procesos.obtener(procesoId);
+    const catalogoProgramas = await this.catalogo();
     const [demandas, destinos, distribuciones, pabellones] = await Promise.all([
       this.prisma.programaDemanda.findMany({ where: { procesoId } }),
       this.prisma.programaDestino.findMany({ where: { procesoId }, orderBy: { orden: 'asc' } }),
@@ -36,10 +62,8 @@ export class PostulantesService {
     for (const item of distribuciones) {
       ocupacionPorAula.set(item.aulaId, (ocupacionPorAula.get(item.aulaId) ?? 0) + item.cantidad);
     }
-    const orden = new Map<string, number>(PROGRAMAS_ESTUDIO.map((programa, index) => [programa.codigo, index]));
-    const catalogo = new Map<string, (typeof PROGRAMAS_ESTUDIO)[number]>(
-      PROGRAMAS_ESTUDIO.map((programa) => [programa.codigo, programa]),
-    );
+    const orden = new Map<string, number>(catalogoProgramas.map((programa, index) => [programa.codigo, index]));
+    const catalogo = new Map(catalogoProgramas.map((programa) => [programa.codigo, programa]));
     const distribucion = distribuciones
       .map((item) => {
         const programa = catalogo.get(item.programaCodigo);
@@ -71,7 +95,7 @@ export class PostulantesService {
       );
 
     const desglosado = demandas.length > 0;
-    const programas = PROGRAMAS_ESTUDIO.map((programa) => {
+    const programas = catalogoProgramas.map((programa) => {
       const postulantes = demandaPorCodigo.get(programa.codigo) ?? 0;
       const asignados = asignadosPorCodigo.get(programa.codigo) ?? 0;
       return {
@@ -107,7 +131,8 @@ export class PostulantesService {
 
   async importar(procesoId: number, entradas: ConteoProgramaInput[]) {
     await this.procesos.obtener(procesoId);
-    const validos = new Set<string>(PROGRAMAS_ESTUDIO.map((programa) => programa.codigo));
+    const catalogo = await this.catalogo();
+    const validos = new Set<string>(catalogo.map((programa) => programa.codigo));
     const porCodigo = new Map<string, number>();
     for (const entrada of entradas) {
       if (!validos.has(entrada.codigo)) throw new BadRequestException(`Programa no reconocido: ${entrada.codigo}`);
@@ -117,14 +142,14 @@ export class PostulantesService {
       }
       porCodigo.set(entrada.codigo, entrada.postulantes);
     }
-    if (porCodigo.size !== PROGRAMAS_ESTUDIO.length) {
+    if (porCodigo.size !== catalogo.length) {
       throw new BadRequestException('El archivo debe incluir una fila para cada programa del formato');
     }
     const total = [...porCodigo.values()].reduce((suma, cantidad) => suma + cantidad, 0);
     if (total > 200000) throw new BadRequestException('El total de postulantes no puede superar 200,000');
 
     await this.prisma.$transaction(async (tx) => {
-      for (const programa of PROGRAMAS_ESTUDIO) {
+      for (const programa of catalogo) {
         const cantidad = porCodigo.get(programa.codigo)!;
         await tx.programaDemanda.upsert({
           where: { procesoId_programaCodigo: { procesoId, programaCodigo: programa.codigo } },
@@ -142,8 +167,9 @@ export class PostulantesService {
 
   async distribuir(procesoId: number, entradas: DestinosProgramaInput[]) {
     const proceso = await this.procesos.obtener(procesoId);
+    const catalogo = await this.catalogo();
     const demandas = await this.prisma.programaDemanda.findMany({ where: { procesoId } });
-    if (demandas.length !== PROGRAMAS_ESTUDIO.length) {
+    if (demandas.length !== catalogo.length) {
       throw new BadRequestException('Primero carga el total de postulantes por programa');
     }
     const codigos = new Set(demandas.map((item) => item.programaCodigo));
@@ -162,9 +188,7 @@ export class PostulantesService {
 
     const pabs = await this.procesos.cargarPabellones(procesoId, proceso.postulantes, false);
     const pabellonPorId = new Map(pabs.map((pabellon) => [pabellon.id, pabellon]));
-    const programaPorCodigo = new Map<string, (typeof PROGRAMAS_ESTUDIO)[number]>(
-      PROGRAMAS_ESTUDIO.map((programa) => [programa.codigo, programa]),
-    );
+    const programaPorCodigo = new Map(catalogo.map((programa) => [programa.codigo, programa]));
     const areasDestinoPorGrupo = new Map<string, Set<string>>();
     for (const [codigo, ids] of destinoPorCodigo) {
       const programa = programaPorCodigo.get(codigo)!;
@@ -190,7 +214,7 @@ export class PostulantesService {
     }
 
     const indicePrograma = new Map<string, number>(
-      PROGRAMAS_ESTUDIO.map((programa, index) => [programa.codigo, index]),
+      catalogo.map((programa, index) => [programa.codigo, index]),
     );
     const pabellonesDisponibles = pabs
       .filter((pabellon) => pabellon.area !== 'BIOMEDICAS')
@@ -271,8 +295,9 @@ export class PostulantesService {
 
   async guardarDistribucion(procesoId: number, entradas: AulaProgramaInput[]) {
     await this.procesos.obtener(procesoId);
+    const catalogo = await this.catalogo();
     const demandas = await this.prisma.programaDemanda.findMany({ where: { procesoId } });
-    if (demandas.length !== PROGRAMAS_ESTUDIO.length) {
+    if (demandas.length !== catalogo.length) {
       throw new BadRequestException('Primero carga el total de postulantes por programa');
     }
     const demandaPorCodigo = new Map(demandas.map((item) => [item.programaCodigo, item.cantidad]));
@@ -308,9 +333,7 @@ export class PostulantesService {
     const porPrograma = new Map<string, number>();
     const porAula = new Map<number, number>();
     const areaPorGrupo = new Map<string, string>();
-    const programaPorCodigo = new Map<string, (typeof PROGRAMAS_ESTUDIO)[number]>(
-      PROGRAMAS_ESTUDIO.map((programa) => [programa.codigo, programa]),
-    );
+    const programaPorCodigo = new Map(catalogo.map((programa) => [programa.codigo, programa]));
     const items: DistribucionPersistida[] = [];
     for (const entrada of entradas) {
       const programa = programaPorCodigo.get(entrada.codigo);

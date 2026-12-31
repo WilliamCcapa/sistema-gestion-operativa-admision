@@ -5,7 +5,7 @@ import * as XLSX from 'xlsx';
 import { Check, Download, Upload } from 'lucide-react';
 import { useAforo } from '@/context/AforoContext';
 import { api, ApiError, fmt } from '@/lib/api';
-import { AREA_LABEL, type Area, type DemandaProgramasT } from '@/lib/types';
+import { AREA_LABEL, type Area, type DemandaProgramasT, type ProgramaEstudioT } from '@/lib/types';
 
 type Conteo = { codigo: string; postulantes: number };
 
@@ -256,9 +256,17 @@ export default function Postulantes() {
   const [errorArchivo, setErrorArchivo] = useState('');
   const [busqueda, setBusqueda] = useState('');
   const [paso, setPaso] = useState<1 | 2 | 3 | null>(null);
-  const [pestana, setPestana] = useState<'resumen' | 'asignar' | 'lista'>('resumen');
+  const [pestana, setPestana] = useState<'resumen' | 'asignar' | 'lista' | 'catalogo'>('resumen');
+  const [catalogo, setCatalogo] = useState<ProgramaEstudioT[]>([]);
+  const [editandoCatalogo, setEditandoCatalogo] = useState<ProgramaEstudioT | null>(null);
   const [aviso, setAviso] = useState<Aviso | null>(null);
   const [anterior, setAnterior] = useState<Item[] | null>(null);
+
+  useEffect(() => {
+    api<ProgramaEstudioT[]>('/procesos/programas-estudio')
+      .then(setCatalogo)
+      .catch((err: unknown) => setError(err instanceof Error ? err.message : 'No se pudo cargar el catálogo.'));
+  }, []);
 
   useEffect(() => {
     if (!procesoId) {
@@ -356,6 +364,25 @@ export default function Postulantes() {
     const libro = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(libro, hoja, 'Aulas');
     XLSX.writeFile(libro, `reparto_aulas_${procesoId}.xlsx`);
+  }
+
+  async function guardarPrograma() {
+    if (!editandoCatalogo) return;
+    setGuardando(true);
+    try {
+      const actualizado = await api<ProgramaEstudioT>(`/procesos/programas-estudio/${encodeURIComponent(editandoCatalogo.codigo)}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ nombre: editandoCatalogo.nombre, area: editandoCatalogo.area }),
+      });
+      setCatalogo((items) => items.map((item) => item.codigo === actualizado.codigo ? actualizado : item));
+      setEditandoCatalogo(null);
+      setRecargar((v) => v + 1);
+      setAviso({ tipo: 'exito', titulo: 'Programa actualizado', mensaje: `${actualizado.nombre} ahora corresponde a ${AREA_LABEL[actualizado.area]}.` });
+    } catch (err) {
+      setAviso({ tipo: 'error', titulo: 'No se pudo actualizar', mensaje: err instanceof Error ? err.message : 'Revisa tu internet e inténtalo otra vez.' });
+    } finally {
+      setGuardando(false);
+    }
   }
 
   async function leerArchivo(event: ChangeEvent<HTMLInputElement>) {
@@ -494,13 +521,54 @@ export default function Postulantes() {
 
       {actual === 3 && (
         <div className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4">
-          <div role="group" aria-label="Secciones del resultado" className="grid grid-cols-3 gap-1 rounded-2xl bg-slate-100 p-1">
-            {([['resumen', 'Resumen'], ['asignar', 'Pabellones'], ['lista', 'Lista']] as const).map(([id, texto]) => (
+          <div role="group" aria-label="Secciones del resultado" className="grid grid-cols-2 gap-1 rounded-2xl bg-slate-100 p-1 sm:grid-cols-4">
+            {([['resumen', 'Resumen'], ['asignar', 'Pabellones'], ['lista', 'Lista'], ['catalogo', 'Programas']] as const).map(([id, texto]) => (
               <button key={id} type="button" aria-pressed={pestana === id} onClick={() => setPestana(id)}
                 className={`rounded-xl px-2 py-3 font-bold ${pestana === id ? 'bg-unsa-guinda text-white' : 'text-slate-700'}`}>{texto}</button>
             ))}
           </div>
           {anterior && <button type="button" className={secundario} disabled={bloqueado} onClick={deshacer}>Deshacer último cambio</button>}
+          <div className={pestana === 'catalogo' ? 'space-y-3' : 'hidden'}>
+            <div className="rounded-xl bg-slate-50 p-4">
+              <h3 className="text-sm font-bold">Programas de estudio y área de examen</h3>
+              <p className="mt-1 text-slate-600">Revisa el área de cada carrera y corrige las que no correspondan.</p>
+            </div>
+            <div className="overflow-auto rounded-xl border border-slate-200">
+              <table className="w-full min-w-[700px] text-left">
+                <thead className="bg-slate-100 text-slate-700">
+                  <tr><th className="px-4 py-3">Programa de estudios</th><th className="px-4 py-3">Área</th><th className="px-4 py-3 text-right">Acción</th></tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {catalogo.map((item) => (
+                    <tr key={item.codigo}>
+                      {editandoCatalogo?.codigo === item.codigo ? (
+                        <>
+                          <td className="px-4 py-3"><input className={campo} value={editandoCatalogo.nombre} onChange={(e) => setEditandoCatalogo({ ...editandoCatalogo, nombre: e.target.value })} /></td>
+                          <td className="px-4 py-3">
+                            <select className={campo} value={editandoCatalogo.area} onChange={(e) => setEditandoCatalogo({ ...editandoCatalogo, area: e.target.value as Area })}>
+                              <option value="INGENIERIAS">Ingenierías</option>
+                              <option value="SOCIALES">Sociales</option>
+                              <option value="BIOMEDICAS">Biomédicas</option>
+                            </select>
+                          </td>
+                          <td className="px-4 py-3 text-right">
+                            <button type="button" className={secundario} onClick={() => setEditandoCatalogo(null)}>Cancelar</button>
+                            <button type="button" className={`${primario} ml-2`} disabled={guardando || editandoCatalogo.nombre.trim().length < 2} onClick={() => void guardarPrograma()}>{guardando ? 'Guardando…' : 'Guardar'}</button>
+                          </td>
+                        </>
+                      ) : (
+                        <>
+                          <td className="px-4 py-3 font-bold text-slate-900">{item.nombre}</td>
+                          <td className="px-4 py-3"><span className="rounded-full bg-rose-50 px-3 py-1 font-bold text-unsa-guinda">{AREA_LABEL[item.area]}</span></td>
+                          <td className="px-4 py-3 text-right"><button type="button" className={secundario} disabled={!puedeEditar} onClick={() => setEditandoCatalogo(item)}>Editar</button></td>
+                        </>
+                      )}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
           <div className={pestana === 'resumen' ? 'grid items-start gap-4 lg:grid-cols-2' : 'hidden'}>
           <div className="space-y-4">
           <div role="status" className={`rounded-xl p-5 ${datos.pendientes || !datos.asignados ? 'bg-amber-50 text-amber-900' : 'bg-emerald-50 text-emerald-900'}`}>

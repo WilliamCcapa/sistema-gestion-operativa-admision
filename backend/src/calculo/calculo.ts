@@ -2,7 +2,8 @@
  * Reglas de negocio (funciones puras, sin base de datos).
  *  - Aforo de un aula = filas × columnas (solo si el aula está disponible).
  *  - 1 controlador por aula abierta.
- *  - 1 técnico cada 5 aulas abiertas (ajustable por pabellón). Guarderos = técnicos.
+ *  - 1 controlador por aula normal; aulas desde 72 puestos cuentan como 2.
+ *  - Técnicos y guarderos por unidades efectivas de pabellón (≈7 aulas normales por técnico).
  *  - Biomédicas no se usa para el examen.
  */
 export type AreaT = 'INGENIERIAS' | 'SOCIALES' | 'BIOMEDICAS';
@@ -30,9 +31,15 @@ export interface PabellonD {
 }
 export interface ParamsAdmin { garret: number; arcos: number; orientadoresExternos: number; orientadoresInternos: number; detectorFacial: number; imagenTv: number }
 
-export const AULAS_POR_TECNICO = 5;
+export const AULAS_POR_TECNICO = 7;
 
 export const aforoAula = (a: AulaD) => a.filas * a.columnas;
+
+export const controladoresAula = (a: AulaD) => aforoAula(a) >= 72 ? 2 : 1;
+
+export function unidadesOperativasAulas(aulas: readonly AulaD[]): number {
+  return aulas.reduce((total, aula) => total + controladoresAula(aula), 0);
+}
 
 export function metricas(p: PabellonD) {
   const aulas: (AulaD & { pisoNombre: string; aforo: number })[] = [];
@@ -67,7 +74,10 @@ export function metricas(p: PabellonD) {
 export function tecnicosPara(p: PabellonD, aulasDisponibles: number): number {
   if (aulasDisponibles === 0) return 0;
   if (p.tecnicosOverride !== null && p.tecnicosOverride >= 1) return Math.min(p.tecnicosOverride, aulasDisponibles);
-  return Math.max(1, Math.ceil(aulasDisponibles / AULAS_POR_TECNICO));
+  const aulasActivas = p.pisos.flatMap((piso) => piso.aulas).filter((aula) =>
+    aula.disponible && (aula.seleccionada === undefined || aula.seleccionada));
+  const unidades = unidadesOperativasAulas(aulasActivas);
+  return Math.max(1, Math.min(aulasDisponibles, Math.ceil((unidades || aulasDisponibles) / AULAS_POR_TECNICO)));
 }
 
 export function resumenPabellones(pabs: PabellonD[]) {
@@ -75,6 +85,9 @@ export function resumenPabellones(pabs: PabellonD[]) {
     const m = metricas(p);
     const activo = p.seleccionado && p.area !== 'BIOMEDICAS' && m.aulasDisponibles > 0;
     const tecnicos = activo ? tecnicosPara(p, m.aulasDisponibles) : 0;
+    const controladores = activo
+      ? m.aulas.reduce((total, aula) => total + controladoresAula(aula), 0)
+      : 0;
     return {
       id: p.id,
       codigo: p.codigo,
@@ -87,7 +100,7 @@ export function resumenPabellones(pabs: PabellonD[]) {
       totalAulas: m.totalAulas,
       aulasDisponibles: m.aulasDisponiblesTotales,
       aforo: m.aforoTotal,
-      controladores: activo ? m.aulasDisponibles : 0,
+      controladores,
       tecnicos,
       guarderos: tecnicos,
       asistentesAdministrativos: 0,
@@ -113,6 +126,7 @@ export function totales(
   let restantes = postulantes;
   for (const f of filas) {
     let aulasActivas = 0;
+    let controladoresPabellon = 0;
     f.aulas = f.aulas.map((a) => {
       if (!a.disponible) return { ...a, aforoAsignado: 0, aforoLibre: 0 };
       if (f.area === 'INGENIERIAS') aforoIng += a.aforo;
@@ -130,11 +144,12 @@ export function totales(
         aforoSel += aforoAsignado;
         sobrantes += aforoLibre;
         asistentesAdministrativos += a.asistentesAdministrativos ?? 0;
+        controladoresPabellon += controladoresAula(a);
       }
       return { ...a, aforoAsignado, aforoLibre };
     });
     f.aforo = f.aulas.reduce((s, aula) => s + aula.aforoAsignado, 0);
-    f.controladores = aulasActivas;
+    f.controladores = controladoresPabellon;
     f.asistentesAdministrativos = f.aulas.reduce(
       (total, aula) => total + (aula.aforoAsignado > 0 ? aula.asistentesAdministrativos ?? 0 : 0),
       0,

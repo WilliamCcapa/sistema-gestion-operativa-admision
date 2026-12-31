@@ -169,6 +169,12 @@ model DistribucionPrograma {
   @@id([procesoId, programaCodigo, aulaId])
 }
 
+model ProgramaEstudio {
+  codigo String @id
+  nombre String
+  area   Area
+}
+
 // Selección de pabellones y ajuste de técnicos, por proceso
 model ProcesoPabellon {
   procesoId        Int

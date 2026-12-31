@@ -1,11 +1,13 @@
 'use client';
 
 import { useState } from 'react';
+import * as XLSX from 'xlsx';
 import Link from 'next/link';
 import {
   ArrowRight,
   Camera,
   DoorOpen,
+  Download,
   ShieldCheck,
   Users,
   UserRoundCheck,
@@ -84,6 +86,165 @@ export default function Personal() {
     { titulo: 'Personal total', valor: d.granTotalPersonal, icon: Users, color: 'text-amber-700', fondo: 'bg-amber-50' },
   ] as const;
 
+  function descargarPersonalNecesario() {
+    const libro = XLSX.utils.book_new();
+
+    const areasHoja = [
+      { id: 'SOCIALES' as const, titulo: 'AREA DE SOCIALES', nombre: 'SOCIALES' },
+      { id: 'INGENIERIAS' as const, titulo: 'AREA DE INGENIERIAS', nombre: 'INGEN' },
+      { id: 'BIOMEDICAS' as const, titulo: 'AREA DE BIOMEDICAS', nombre: 'BIOME' },
+    ];
+
+    for (const area of areasHoja) {
+      const pabellonesArea = filas.filter((item) => item.area === area.id);
+      const matriz: (string | number)[][] = [[area.titulo]];
+      let aforoTotalArea = 0;
+      let controladoresTotales = 0;
+      let tecnicosTotales = 0;
+      let guarderosTotales = 0;
+      let asistentesTotales = 0;
+
+      if (pabellonesArea.length === 0) {
+        matriz.push([], ['No hay pabellones habilitados en esta área']);
+      }
+
+      for (const pabellon of pabellonesArea) {
+        const aulas = pabellon.aulas.filter((aula) => aula.disponible && aula.aforoAsignado > 0);
+        matriz.push([]);
+        matriz.push([pabellon.nombre]);
+        matriz.push(['Pabellón', 'Aula', 'Piso', 'Filas', 'Cols.', 'aforo', 'CONTROLADOR', 'TECNICOS', 'GUARDEROS', 'ASISTENTE ADM']);
+
+        const filasTecnico = new Set<number>();
+        const cantidadTecnicos = pabellon.tecnicos;
+        if (aulas.length > 0 && cantidadTecnicos > 0) {
+          for (let i = 0; i < cantidadTecnicos; i++) {
+            filasTecnico.add(Math.floor((i * aulas.length) / cantidadTecnicos));
+          }
+        }
+
+        let aforoPabellon = 0;
+        let controladoresPabellon = 0;
+        let asistentesPabellon = 0;
+        aulas.forEach((aula, indice) => {
+          const controladoresAula = aula.aforo >= 72 ? 2 : 1;
+          const tieneTecnico = filasTecnico.has(indice);
+          const asistentesAula = indice === 0 ? pabellon.asistentesAdministrativos : 0;
+          aforoPabellon += aula.aforoAsignado;
+          controladoresPabellon += controladoresAula;
+          asistentesPabellon += asistentesAula;
+          matriz.push([
+            pabellon.nombre,
+            aula.codigo,
+            aula.pisoNombre,
+            aula.filas,
+            aula.columnas,
+            aula.aforoAsignado,
+            controladoresAula,
+            tieneTecnico ? 1 : '',
+            tieneTecnico ? 1 : '',
+            asistentesAula || '',
+          ]);
+        });
+
+        matriz.push([
+          '',
+          '',
+          '',
+          '',
+          '',
+          aforoPabellon,
+          controladoresPabellon,
+          pabellon.tecnicos,
+          pabellon.guarderos,
+          asistentesPabellon,
+        ]);
+
+        aforoTotalArea += aforoPabellon;
+        controladoresTotales += controladoresPabellon;
+        tecnicosTotales += pabellon.tecnicos;
+        guarderosTotales += pabellon.guarderos;
+        asistentesTotales += asistentesPabellon;
+        matriz.push([]);
+      }
+
+      matriz.push([]);
+      matriz.push(['', '', '', '', 'AFOROS', 'POSTULANTES', 'CONTROLADOR', 'TECNICOS', 'GUARDEROS', 'ASISTENTE ADM']);
+      matriz.push(['', '', '', '', '', aforoTotalArea, controladoresTotales, tecnicosTotales, guarderosTotales, asistentesTotales]);
+
+      const hoja = XLSX.utils.aoa_to_sheet(matriz);
+      hoja['!cols'] = [
+        { wch: 34 }, { wch: 12 }, { wch: 12 }, { wch: 8 }, { wch: 8 },
+        { wch: 14 }, { wch: 15 }, { wch: 12 }, { wch: 12 }, { wch: 18 },
+      ];
+      hoja['!merges'] = [];
+      matriz.forEach((fila, indice) => {
+        if (fila.length === 1 && (fila[0] === area.titulo || (pabellonesArea.some((p) => p.nombre === fila[0]) && fila[0]))) {
+          hoja['!merges']!.push({ s: { r: indice, c: 0 }, e: { r: indice, c: 9 } });
+        }
+      });
+      const rangoFilas = matriz.length;
+      hoja['!rows'] = Array.from({ length: rangoFilas }, () => ({ hpt: 20 }));
+      for (let r = 0; r < rangoFilas; r++) {
+        const fila = matriz[r];
+        for (let c = 0; c < 10; c++) {
+          const direccion = XLSX.utils.encode_cell({ r, c });
+          if (!hoja[direccion]) continue;
+          const esTitulo = c === 0 && (
+            fila[0] === area.titulo ||
+            pabellonesArea.some((p) => p.nombre === fila[0])
+          );
+          const esCabecera = fila[0] === 'Pabellón' && fila[6] === 'CONTROLADOR';
+          const esResumen = fila[4] === 'AFOROS';
+          hoja[direccion].s = {
+            border: {
+              top: { style: 'thin', color: { rgb: '94A3B8' } },
+              bottom: { style: 'thin', color: { rgb: '94A3B8' } },
+              left: { style: 'thin', color: { rgb: '94A3B8' } },
+              right: { style: 'thin', color: { rgb: '94A3B8' } },
+            },
+            fill: esTitulo
+              ? { patternType: 'solid', fgColor: { rgb: '690B1D' } }
+              : esCabecera
+                ? { patternType: 'solid', fgColor: { rgb: 'F1F5F9' } }
+                : esResumen
+                  ? { patternType: 'solid', fgColor: { rgb: 'FEE2E2' } }
+                  : undefined,
+            font: esTitulo
+              ? { bold: true, color: { rgb: 'FFFFFF' } }
+              : esCabecera
+                ? { bold: true, color: { rgb: '334155' } }
+                : { color: { rgb: '1E293B' } },
+            alignment: {
+              horizontal: c >= 6 && c <= 9 ? 'center' : c === 5 ? 'right' : 'left',
+              vertical: 'center',
+            },
+          };
+        }
+      }
+      XLSX.utils.book_append_sheet(libro, hoja, area.nombre);
+    }
+
+    const complementario = [
+      ['PERSONAL COMPLEMENTARIO'],
+      ['Cargo', 'Cantidad'],
+      ['Encargados de Garret', p.garret],
+      ['Encargados de arcos', p.arcos],
+      ['Orientadores externos', p.orientadoresExternos],
+      ['Orientadores internos', p.orientadoresInternos],
+      ['Encargado del detector facial', p.detectorFacial],
+      ['Personal de Imagen Institucional y UNSA TV', p.imagenTv],
+      ['Asistentes administrativos', r.totalAsistentesAdministrativos],
+      [],
+      ['TOTAL GENERAL', d.granTotalPersonal],
+    ];
+    const hojaComplementario = XLSX.utils.aoa_to_sheet(complementario);
+    hojaComplementario['!cols'] = [{ wch: 48 }, { wch: 12 }];
+    hojaComplementario['!merges'] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: 1 } }];
+    XLSX.utils.book_append_sheet(libro, hojaComplementario, 'COMPLEMENTARIO');
+
+    XLSX.writeFile(libro, `personal_necesario_proceso_${p.id}.xlsx`);
+  }
+
   return (
     <section className="tab-content space-y-5">
       <div className="bg-white p-5 sm:p-6 rounded-2xl border border-slate-200 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -92,12 +253,23 @@ export default function Personal() {
           <h2 className="text-lg font-bold text-slate-900 mt-1">Cálculo de personal</h2>
           <p className="text-xs text-slate-500 mt-1">Revisa el equipo que requiere cada aula y ajusta el personal de apoyo.</p>
         </div>
-        <Link
-          href="/asignacion"
-          className="px-4 py-2.5 bg-unsa-guinda hover:bg-unsa-guindaDark text-white text-xs font-semibold rounded-xl shadow-xs transition-colors inline-flex items-center justify-center gap-2 shrink-0"
-        >
-          <span>Asignar nombres</span><ArrowRight className="w-4 h-4" />
-        </Link>
+        <div className="flex flex-col gap-2 sm:flex-row">
+          <button
+            type="button"
+            onClick={descargarPersonalNecesario}
+            disabled={r.aulasSeleccionadas === 0}
+            className="inline-flex items-center justify-center gap-2 shrink-0 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs font-semibold text-emerald-800 transition-colors hover:bg-emerald-100 disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            <Download className="h-4 w-4" />
+            Descargar personal necesario
+          </button>
+          <Link
+            href="/asignacion"
+            className="px-4 py-2.5 bg-unsa-guinda hover:bg-unsa-guindaDark text-white text-xs font-semibold rounded-xl shadow-xs transition-colors inline-flex items-center justify-center gap-2 shrink-0"
+          >
+            <span>Asignar nombres</span><ArrowRight className="w-4 h-4" />
+          </Link>
+        </div>
       </div>
 
       <div className="grid grid-cols-2 xl:grid-cols-4 gap-3">

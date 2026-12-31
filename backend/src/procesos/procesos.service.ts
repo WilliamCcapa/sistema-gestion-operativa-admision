@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
-import { Proceso, TipoPersona } from '@prisma/client';
+import { Area, Proceso, TipoPersona } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import {
   construirGrupos, metricas, PabellonD, ParamsAdmin, tecnicosPara, totales,
@@ -241,8 +241,12 @@ export class ProcesosService {
         : Promise.resolve([]),
     ]);
     const postulantesPorArea = { INGENIERIAS: 0, SOCIALES: 0, BIOMEDICAS: 0 };
-    const programaPorCodigo = new Map<string, (typeof PROGRAMAS_ESTUDIO)[number]>(
-      PROGRAMAS_ESTUDIO.map((programa) => [programa.codigo, programa]),
+    const catalogoGuardado = await this.prisma.programaEstudio.findMany();
+    const catalogo = catalogoGuardado.length
+      ? catalogoGuardado
+      : PROGRAMAS_ESTUDIO;
+    const programaPorCodigo = new Map<string, { codigo: string; area: Area }>(
+      catalogo.map((programa) => [programa.codigo, programa]),
     );
     for (const demanda of demandas) {
       const programa = programaPorCodigo.get(demanda.programaCodigo);

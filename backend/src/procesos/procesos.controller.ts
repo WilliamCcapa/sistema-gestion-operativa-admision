@@ -1,5 +1,5 @@
 import { Body, Controller, Delete, Get, Param, ParseIntPipe, Patch, Post, Put } from '@nestjs/common';
-import { Interfaz, TipoPersona } from '@prisma/client';
+import { Area, Interfaz, TipoPersona } from '@prisma/client';
 import { Type } from 'class-transformer';
 import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsEnum, IsInt, IsOptional, IsString, Matches, MaxLength, Min, MinLength, Max, ValidateNested } from 'class-validator';
 import { AlgunoPermiso, Permiso } from '../auth/decorators';
@@ -84,10 +84,24 @@ class SorteoDto {
   @IsEnum(TipoPersona) tipo: TipoPersona;
   @IsArray() @IsInt({ each: true }) personaIds: number[];
 }
+class ActualizarProgramaDto {
+  @IsString() @MinLength(2) @MaxLength(120) nombre: string;
+  @IsEnum(Area) area: Area;
+}
 
 @Controller('procesos')
 export class ProcesosController {
   constructor(private svc: ProcesosService, private postulantes: PostulantesService) {}
+
+  @Permiso(Interfaz.SELECCION, 'ver')
+  @Get('programas-estudio')
+  listarProgramasEstudio() { return this.postulantes.catalogo(); }
+
+  @Permiso(Interfaz.SELECCION, 'editar')
+  @Patch('programas-estudio/:codigo')
+  actualizarProgramaEstudio(@Param('codigo') codigo: string, @Body() dto: ActualizarProgramaDto) {
+    return this.postulantes.actualizarCatalogo(codigo, dto.nombre, dto.area);
+  }
 
   @Permiso(Interfaz.PROCESOS, 'ver')
   @Get() listar() { return this.svc.listar(); }
